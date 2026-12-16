@@ -191,4 +191,39 @@ interface LifeLedgerDao {
 
     @Query("DELETE FROM generated_reports WHERE id = :id")
     suspend fun deleteReport(id: String)
+
+    // --- Account Isolation / Sync Cleanup ---
+    @Query("DELETE FROM todo_items")
+    suspend fun clearTodos()
+
+    @Query("DELETE FROM planner_blocks")
+    suspend fun clearPlannerBlocks()
+
+    @Query("DELETE FROM japan_expenses")
+    suspend fun clearJapanExpenses()
+
+    @Query("DELETE FROM cashflow_entries")
+    suspend fun clearCashflowEntries()
+
+    @Query("DELETE FROM budget_rules")
+    suspend fun clearBudgetRules()
+
+    @Query("DELETE FROM fitness_records")
+    suspend fun clearFitnessRecords()
+
+    @Query("DELETE FROM tutoring_sessions")
+    suspend fun clearTutoringSessions()
+
+    @Query("DELETE FROM revision_blocks")
+    suspend fun clearRevisionBlocks()
+
+    @Query("DELETE FROM habit_logs")
+    suspend fun clearHabitLogs()
+
+    @Query("DELETE FROM media_items")
+    suspend fun clearMediaItems()
+
+    @Query("DELETE FROM generated_reports")
+    suspend fun clearGeneratedReports()
 }
+

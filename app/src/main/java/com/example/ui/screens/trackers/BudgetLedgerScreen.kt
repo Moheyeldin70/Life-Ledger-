@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -66,7 +68,9 @@ fun BudgetLedgerScreen(
     onConsumedInitialDialog: () -> Unit = {},
     onUpsertCashflow: (CashflowEntry) -> Unit,
     onDeleteCashflow: (CashflowEntry) -> Unit,
-    onUpsertBudgetRule: (BudgetRule) -> Unit
+    onUpsertBudgetRule: (BudgetRule) -> Unit,
+    onDeleteBudgetRule: (BudgetRule) -> Unit,
+    onApplyStarterSplit: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     var typeFilter by remember { mutableStateOf("ALL") } // ALL, INCOME, EXPENSE
@@ -75,7 +79,9 @@ fun BudgetLedgerScreen(
     if (openAddExpenseInitially) onConsumedInitialDialog()
 
     var editingRule by remember { mutableStateOf<BudgetRule?>(null) }
+    var showAddRuleDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<CashflowEntry?>(null) }
+    var pendingDeleteRule by remember { mutableStateOf<BudgetRule?>(null) }
 
     val totalIncome = state.cashflowEntries.filter { it.type == "INCOME" }.sumOf { it.amount }
     val totalExpense = state.cashflowEntries.filter { it.type == "EXPENSE" }.sumOf { it.amount }
@@ -138,40 +144,62 @@ fun BudgetLedgerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(strings.budgetSplitterTitle, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "${strings.allocationTotalLabel}: ${String.format(Locale.US, "%.0f%%", totalPercent)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (totalPercent.roundToInt() == 100) EmeraldSuccess else CrimsonError
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    state.budgetRules.forEach { rule ->
-                        val label = when (state.settings.language) {
-                            AppLanguage.AR -> rule.nameAr.ifBlank { rule.name }
-                            AppLanguage.JA -> rule.nameJa.ifBlank { rule.name }
-                            AppLanguage.EN -> rule.name
+                        Text(strings.budgetSplitterTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (state.budgetRules.isNotEmpty()) {
+                            Text(
+                                text = "${strings.allocationTotalLabel}: ${String.format(Locale.US, "%.0f%%", totalPercent)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (totalPercent.roundToInt() == 100) EmeraldSuccess else CrimsonError
+                            )
                         }
-                        val allocated = totalIncome * (rule.percentage / 100.0)
-                        val ruleColor = Color(rule.colorHex)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        TextButton(
+                            onClick = { editingRule = null; showAddRuleDialog = true },
+                            modifier = Modifier.testTag("add_budget_rule_button")
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("$label (${rule.percentage.roundToInt()}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    Text("${String.format(Locale.US, "%,.0f", allocated)} EGP", style = MaterialTheme.typography.labelLarge, color = ruleColor)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { (rule.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
-                                    color = ruleColor,
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                                )
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.addBudgetRuleButton)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (state.budgetRules.isEmpty()) {
+                        OutlinedButton(
+                            onClick = onApplyStarterSplit,
+                            modifier = Modifier.fillMaxWidth().testTag("apply_starter_split_button")
+                        ) {
+                            Text(strings.applyStarterSplitButton)
+                        }
+                    } else {
+                        state.budgetRules.forEach { rule ->
+                            val label = when (state.settings.language) {
+                                AppLanguage.AR -> rule.nameAr.ifBlank { rule.name }
+                                AppLanguage.JA -> rule.nameJa.ifBlank { rule.name }
+                                AppLanguage.EN -> rule.name
                             }
-                            IconButton(onClick = { editingRule = rule }) {
-                                Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                            val allocated = totalIncome * (rule.percentage / 100.0)
+                            val ruleColor = Color(rule.colorHex)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("$label (${rule.percentage.roundToInt()}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text("${String.format(Locale.US, "%,.0f", allocated)} EGP", style = MaterialTheme.typography.labelLarge, color = ruleColor)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { (rule.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
+                                        color = ruleColor,
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                    )
+                                }
+                                IconButton(onClick = { editingRule = rule; showAddRuleDialog = true }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                }
+                                IconButton(onClick = { pendingDeleteRule = rule }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                                }
                             }
                         }
                     }
@@ -230,23 +258,56 @@ fun BudgetLedgerScreen(
         )
     }
 
-    editingRule?.let { rule ->
-        var pct by remember(rule.id) { mutableDoubleStateOf(rule.percentage) }
+    if (showAddRuleDialog) {
+        val rule = editingRule
+        var name by remember(rule?.id) { mutableStateOf(rule?.name ?: "") }
+        var pct by remember(rule?.id) { mutableDoubleStateOf(rule?.percentage ?: 25.0) }
+        val palette = listOf(0xFF0284C7L, 0xFF059669L, 0xFFD97706L, 0xFF7C3AEDL, 0xFF164E63L)
         AlertDialog(
-            onDismissRequest = { editingRule = null },
-            title = { Text(rule.name) },
+            onDismissRequest = { showAddRuleDialog = false; editingRule = null },
+            title = { Text(if (rule == null) strings.addBudgetRuleButton else strings.editButton) },
             text = {
-                Column {
-                    Text("${pct.roundToInt()}%", style = MaterialTheme.typography.headlineSmall)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(strings.ruleNameLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${strings.percentageLabel}: ${pct.roundToInt()}%", style = MaterialTheme.typography.titleMedium)
                     Slider(value = pct.toFloat(), onValueChange = { pct = it.toDouble() }, valueRange = 0f..100f)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onUpsertBudgetRule(rule.copy(percentage = pct.roundToInt().toDouble())); editingRule = null }) {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val trimmed = name.trim()
+                        val updated = if (rule != null) {
+                            rule.copy(name = trimmed, percentage = pct.roundToInt().toDouble())
+                        } else {
+                            BudgetRule(
+                                name = trimmed,
+                                percentage = pct.roundToInt().toDouble(),
+                                categoryKey = trimmed,
+                                colorHex = palette[state.budgetRules.size % palette.size],
+                                sortOrder = state.budgetRules.size
+                            )
+                        }
+                        onUpsertBudgetRule(updated)
+                        showAddRuleDialog = false
+                        editingRule = null
+                    }
+                ) {
                     Text(strings.saveButton)
                 }
             },
-            dismissButton = { TextButton(onClick = { editingRule = null }) { Text(strings.cancelButton) } }
+            dismissButton = {
+                TextButton(onClick = { showAddRuleDialog = false; editingRule = null }) {
+                    Text(strings.cancelButton)
+                }
+            }
         )
     }
 
@@ -255,6 +316,14 @@ fun BudgetLedgerScreen(
             itemName = target.partyOrItem,
             onConfirm = { onDeleteCashflow(target); pendingDelete = null },
             onDismiss = { pendingDelete = null }
+        )
+    }
+
+    pendingDeleteRule?.let { targetRule ->
+        ConfirmDeleteDialog(
+            itemName = targetRule.name,
+            onConfirm = { onDeleteBudgetRule(targetRule); pendingDeleteRule = null },
+            onDismiss = { pendingDeleteRule = null }
         )
     }
 }

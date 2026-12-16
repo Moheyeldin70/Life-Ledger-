@@ -171,7 +171,11 @@ fun DashboardScreen(
                                 color = Color.White.copy(alpha = 0.85f)
                             )
                             Text(
-                                text = state.settings.userName,
+                                text = state.settings.userName.ifBlank {
+                                    state.settings.googleAccountName.ifBlank {
+                                        state.settings.googleAccountEmail.substringBefore("@").ifBlank { strings.appTitle }
+                                    }
+                                },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = Color.White
                             )

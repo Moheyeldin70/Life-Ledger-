@@ -1,10 +1,15 @@
 package com.example.ui
 
 import android.app.Application
-import android.content.Context
-import androidx.lifecycle.AndroidViewModel
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.LifeLedgerRepository
+import com.example.data.local.SeedDataProvider
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
 import com.example.data.model.FitnessRecord
@@ -24,12 +29,18 @@ import com.example.pdf.PdfReportGenerator
 import com.example.pdf.ReportInputSnapshot
 import com.example.pdf.ReportMode
 import com.example.pdf.ReportPeriod
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -60,18 +71,24 @@ data class LifeLedgerUiState(
     val bestStreak: Int = 0,
     val conflictingSessionIds: Set<String> = emptySet(),
     val isSyncing: Boolean = false,
-    val isGeneratingPdf: Boolean = false
+    val isGeneratingPdf: Boolean = false,
+    val syncErrorMessage: String? = null
 )
 
-class LifeLedgerViewModel @JvmOverloads constructor(
-    application: Application
-) : AndroidViewModel(application) {
+class LifeLedgerViewModel(
+    application: Application,
+    db: FirebaseFirestore,
+    private val currentUserId: String,
+    private val userEmail: String,
+    private val userDisplayName: String
+) : ViewModel() {
 
-    private val repo = LifeLedgerRepository(application)
+    private val repo = LifeLedgerRepository(application, db, currentUserId)
     private val pdfGenerator = PdfReportGenerator(application)
 
     private val isSyncing = MutableStateFlow(false)
     private val isGeneratingPdf = MutableStateFlow(false)
+    private val syncErrorMessage = MutableStateFlow<String?>(null)
 
     private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvent = _toastEvent.asSharedFlow()
@@ -79,10 +96,58 @@ class LifeLedgerViewModel @JvmOverloads constructor(
     private val _undoEvent = MutableSharedFlow<UndoableDelete>(extraBufferCapacity = 4)
     val undoEvent = _undoEvent.asSharedFlow()
 
+    private var realtimeSyncJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            repo.ensureSeeded()
+        realtimeSyncJob = viewModelScope.launch {
+            repo.prepareSessionForUser(userEmail, userDisplayName)
+            val streams = listOf(
+                launchStream("profile") { repo.observeRemoteProfileAndApply() },
+                launchStream("todos") { repo.observeAndMergeTodos() },
+                launchStream("plannerBlocks") { repo.observeAndMergePlannerBlocks() },
+                launchStream("japanExpenses") { repo.observeAndMergeJapanExpenses() },
+                launchStream("cashflowEntries") { repo.observeAndMergeCashflow() },
+                launchStream("budgetRules") { repo.observeAndMergeBudgetRules() },
+                launchStream("fitnessRecords") { repo.observeAndMergeFitness() },
+                launchStream("tutoringSessions") { repo.observeAndMergeTutoring() },
+                launchStream("revisionBlocks") { repo.observeAndMergeRevision() },
+                launchStream("habitLogs") { repo.observeAndMergeHabits() },
+                launchStream("mediaItems") { repo.observeAndMergeMedia() }
+            )
+            streams.forEach { it.join() }
         }
+    }
+
+    private fun <T> kotlinx.coroutines.CoroutineScope.launchStream(
+        tag: String,
+        flowProvider: () -> kotlinx.coroutines.flow.Flow<Result<T>>
+    ): Job = launch {
+        flowProvider()
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w("LifeLedgerVM", "Stream error [$tag]: ${rootError.message}", rootError)
+                syncErrorMessage.value = rootError.localizedMessage
+            }
+            .collect { result ->
+                result.onSuccess {
+                    syncErrorMessage.value = null
+                    repo.settingsRepo.updateSyncState(System.currentTimeMillis(), "SYNCED")
+                }.onFailure { err ->
+                    syncErrorMessage.value = err.localizedMessage
+                    repo.settingsRepo.updateSyncState(uiState.value.settings.lastSyncTimestamp, "ERROR")
+                }
+            }
+    }
+
+    suspend fun prepareSignOutTeardown() {
+        realtimeSyncJob?.cancel()
+        realtimeSyncJob = null
+        repo.clearAllLocalTables()
+        repo.settingsRepo.clearSessionOnSignOut()
     }
 
     private val coreA = combine(
@@ -109,9 +174,10 @@ class LifeLedgerViewModel @JvmOverloads constructor(
         repo.mediaItems,
         repo.generatedReports,
         isSyncing,
-        isGeneratingPdf
-    ) { media, reports, syncing, pdfBusy ->
-        CoreGroupC(media, reports, syncing, pdfBusy)
+        isGeneratingPdf,
+        syncErrorMessage
+    ) { media, reports, syncing, pdfBusy, syncErr ->
+        CoreGroupC(media, reports, syncing, pdfBusy, syncErr)
     }
 
     val uiState: StateFlow<LifeLedgerUiState> = combine(coreA, coreB, coreC) { a, b, c ->
@@ -134,7 +200,8 @@ class LifeLedgerViewModel @JvmOverloads constructor(
             bestStreak = bestStreak,
             conflictingSessionIds = conflicts,
             isSyncing = c.syncing,
-            isGeneratingPdf = c.pdfBusy
+            isGeneratingPdf = c.pdfBusy,
+            syncErrorMessage = c.syncError
         )
     }.stateIn(
         scope = viewModelScope,
@@ -162,80 +229,146 @@ class LifeLedgerViewModel @JvmOverloads constructor(
         val media: List<MediaItem>,
         val reports: List<GeneratedReport>,
         val syncing: Boolean,
-        val pdfBusy: Boolean
+        val pdfBusy: Boolean,
+        val syncError: String?
     )
 
     fun todayDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    private suspend fun syncCurrentProfile() {
+        repo.pushProfileSettings(repo.settingsRepo.settings.first())
+    }
+
     // --- Settings ---
-    fun setUserName(name: String) = viewModelScope.launch { repo.settingsRepo.setUserName(name) }
-    fun setLanguage(lang: AppLanguage) = viewModelScope.launch { repo.settingsRepo.setLanguage(lang) }
-    fun setThemeMode(mode: AppThemeMode) = viewModelScope.launch { repo.settingsRepo.setThemeMode(mode) }
-    fun setHabitDiscreteMode(enabled: Boolean) = viewModelScope.launch { repo.settingsRepo.setHabitDiscreteMode(enabled) }
-    fun setHabitPinCode(pin: String) = viewModelScope.launch { repo.settingsRepo.setHabitPinCode(pin) }
-    fun setGoogleClientId(clientId: String) = viewModelScope.launch { repo.settingsRepo.setGoogleClientId(clientId) }
-    fun setYenToEgpRate(rate: Double) = viewModelScope.launch { repo.settingsRepo.setYenToEgpRate(rate) }
-    fun setTargetWeightKg(weight: Double) = viewModelScope.launch { repo.settingsRepo.setTargetWeightKg(weight) }
+    fun setUserName(name: String) = viewModelScope.launch {
+        repo.settingsRepo.setUserName(name)
+        syncCurrentProfile()
+    }
+
+    fun setLanguage(lang: AppLanguage) = viewModelScope.launch {
+        repo.settingsRepo.setLanguage(lang)
+        syncCurrentProfile()
+    }
+
+    fun setThemeMode(mode: AppThemeMode) = viewModelScope.launch {
+        repo.settingsRepo.setThemeMode(mode)
+        syncCurrentProfile()
+    }
+
+    fun setHabitDiscreteMode(enabled: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setHabitDiscreteMode(enabled)
+    }
+
+    fun setHabitPinCode(pin: String) = viewModelScope.launch {
+        repo.settingsRepo.setHabitPinCode(pin)
+    }
+
+    fun setYenToEgpRate(rate: Double) = viewModelScope.launch {
+        repo.settingsRepo.setYenToEgpRate(rate)
+        syncCurrentProfile()
+    }
+
+    fun setTargetWeightKg(weight: Double) = viewModelScope.launch {
+        repo.settingsRepo.setTargetWeightKg(weight)
+        syncCurrentProfile()
+    }
 
     // --- Todos ---
-    fun upsertTodo(item: TodoItem) = viewModelScope.launch { repo.upsertTodo(item) }
+    fun upsertTodo(item: TodoItem) = viewModelScope.launch {
+        repo.upsertTodo(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun toggleTodo(item: TodoItem) = viewModelScope.launch {
         val nextDone = !item.isCompleted
         repo.upsertTodo(item.copy(isCompleted = nextDone, completedAt = if (nextDone) System.currentTimeMillis() else null))
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
+
     fun deleteTodo(item: TodoItem) = viewModelScope.launch {
         repo.deleteTodo(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.title) { repo.upsertTodo(item) })
     }
 
     // --- Planner ---
-    fun upsertPlannerBlock(item: PlannerBlock) = viewModelScope.launch { repo.upsertPlannerBlock(item) }
+    fun upsertPlannerBlock(item: PlannerBlock) = viewModelScope.launch {
+        repo.upsertPlannerBlock(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun togglePlannerBlock(item: PlannerBlock) = viewModelScope.launch {
         repo.upsertPlannerBlock(item.copy(isCompleted = !item.isCompleted))
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
+
     fun deletePlannerBlock(item: PlannerBlock) = viewModelScope.launch {
         repo.deletePlannerBlock(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.title) { repo.upsertPlannerBlock(item) })
     }
 
     // --- Japan Expenses ---
-    fun upsertJapanExpense(item: JapanExpense) = viewModelScope.launch { repo.upsertJapanExpense(item) }
+    fun upsertJapanExpense(item: JapanExpense) = viewModelScope.launch {
+        repo.upsertJapanExpense(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun deleteJapanExpense(item: JapanExpense) = viewModelScope.launch {
         repo.deleteJapanExpense(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.productName) { repo.upsertJapanExpense(item) })
     }
 
     // --- Budget & Cashflow ---
-    fun upsertCashflowEntry(item: CashflowEntry) = viewModelScope.launch { repo.upsertCashflowEntry(item) }
+    fun upsertCashflowEntry(item: CashflowEntry) = viewModelScope.launch {
+        repo.upsertCashflowEntry(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun deleteCashflowEntry(item: CashflowEntry) = viewModelScope.launch {
         repo.deleteCashflowEntry(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.partyOrItem) { repo.upsertCashflowEntry(item) })
     }
-    fun upsertBudgetRule(rule: BudgetRule) = viewModelScope.launch { repo.upsertBudgetRule(rule) }
+
+    fun upsertBudgetRule(rule: BudgetRule) = viewModelScope.launch {
+        repo.upsertBudgetRule(rule).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun deleteBudgetRule(rule: BudgetRule) = viewModelScope.launch {
         repo.deleteBudgetRule(rule.id)
         _undoEvent.tryEmit(UndoableDelete(rule.name) { repo.upsertBudgetRule(rule) })
     }
 
+    fun applyStarterBudgetSplit() = viewModelScope.launch {
+        SeedDataProvider.createStarterBudgetSplitRules().forEach { rule ->
+            repo.upsertBudgetRule(rule)
+        }
+    }
+
     // --- Fitness ---
-    fun upsertFitnessRecord(item: FitnessRecord) = viewModelScope.launch { repo.upsertFitnessRecord(item) }
+    fun upsertFitnessRecord(item: FitnessRecord) = viewModelScope.launch {
+        repo.upsertFitnessRecord(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun deleteFitnessRecord(item: FitnessRecord) = viewModelScope.launch {
         repo.deleteFitnessRecord(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.date) { repo.upsertFitnessRecord(item) })
     }
 
     // --- Tutoring ---
-    fun upsertTutoringSession(item: TutoringSession) = viewModelScope.launch { repo.upsertTutoringSession(item) }
+    fun upsertTutoringSession(item: TutoringSession) = viewModelScope.launch {
+        repo.upsertTutoringSession(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun deleteTutoringSession(item: TutoringSession) = viewModelScope.launch {
         repo.deleteTutoringSession(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.studentName) { repo.upsertTutoringSession(item) })
     }
 
     // --- Revision ---
-    fun upsertRevisionBlock(item: RevisionBlock) = viewModelScope.launch { repo.upsertRevisionBlock(item) }
+    fun upsertRevisionBlock(item: RevisionBlock) = viewModelScope.launch {
+        repo.upsertRevisionBlock(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun toggleRevisionBlock(item: RevisionBlock) = viewModelScope.launch {
         repo.upsertRevisionBlock(item.copy(isCompleted = !item.isCompleted))
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
+
     fun deleteRevisionBlock(item: RevisionBlock) = viewModelScope.launch {
         repo.deleteRevisionBlock(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.topic) { repo.upsertRevisionBlock(item) })
@@ -244,23 +377,31 @@ class LifeLedgerViewModel @JvmOverloads constructor(
     // --- Habit Logs ---
     fun markCleanToday(note: String = "") = viewModelScope.launch {
         repo.upsertHabitLog(HabitLog(date = todayDate(), status = "CLEAN", reflectionNote = note))
-        _toastEvent.tryEmit("Marked clean for ${todayDate()}")
+            .onSuccess { _toastEvent.tryEmit("Marked clean for ${todayDate()}") }
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
+
     fun logHabitEntry(date: String, status: String, note: String) = viewModelScope.launch {
         repo.upsertHabitLog(HabitLog(date = date, status = status, reflectionNote = note))
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
+
     fun deleteHabitLog(log: HabitLog) = viewModelScope.launch {
         repo.deleteHabitLog(log.date)
         _undoEvent.tryEmit(UndoableDelete(log.date) { repo.upsertHabitLog(log) })
     }
 
     // --- Media ---
-    fun upsertMediaItem(item: MediaItem) = viewModelScope.launch { repo.upsertMediaItem(item) }
+    fun upsertMediaItem(item: MediaItem) = viewModelScope.launch {
+        repo.upsertMediaItem(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
     fun incrementMediaEpisode(item: MediaItem, delta: Int) = viewModelScope.launch {
         val next = (item.completedEpisodes + delta).coerceIn(0, item.totalEpisodes.coerceAtLeast(1))
         val nextStatus = if (next >= item.totalEpisodes && item.totalEpisodes > 0) "COMPLETED" else if (next > 0) "WATCHING" else item.status
         repo.upsertMediaItem(item.copy(completedEpisodes = next, status = nextStatus))
     }
+
     fun deleteMediaItem(item: MediaItem) = viewModelScope.launch {
         repo.deleteMediaItem(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.title) { repo.upsertMediaItem(item) })
@@ -273,9 +414,12 @@ class LifeLedgerViewModel @JvmOverloads constructor(
             isGeneratingPdf.value = true
             try {
                 val s = uiState.value
+                val resolvedName = s.settings.userName.ifBlank {
+                    s.settings.googleAccountName.ifBlank { s.settings.googleAccountEmail }
+                }
                 val report = pdfGenerator.generate(
                     ReportInputSnapshot(
-                        userName = s.settings.userName,
+                        userName = resolvedName,
                         language = s.settings.language,
                         strings = stringsFor(s.settings.language),
                         period = period,
@@ -311,36 +455,15 @@ class LifeLedgerViewModel @JvmOverloads constructor(
         _toastEvent.tryEmit("Deleted ${report.reportCode}")
     }
 
-    // --- Google Sign-In, Cloud Sync & JSON/CSV ---
-    fun signInWithGoogle(activityContext: Context) = viewModelScope.launch {
-        val clientId = uiState.value.settings.googleClientId
-        val result = repo.syncManager.signInWithGoogle(activityContext, clientId)
-        result.onSuccess { res ->
-            repo.settingsRepo.setGoogleAccount(res.email, res.displayName)
-            _toastEvent.tryEmit("Signed in as ${res.email}")
-            syncNow()
-        }.onFailure { err ->
-            if (err.message == "CLIENT_ID_MISSING") {
-                repo.settingsRepo.updateSyncState(uiState.value.settings.lastSyncTimestamp, "NEEDS_CLIENT_ID")
-                _toastEvent.tryEmit("Set your Google OAuth Web Client ID first, or use JSON/CSV backup.")
-            } else {
-                _toastEvent.tryEmit("Google Sign-In: ${err.message}")
-            }
-        }
-    }
-
-    fun signOutGoogle() = viewModelScope.launch {
-        repo.settingsRepo.setGoogleAccount("", "")
-        _toastEvent.tryEmit("Signed out")
-    }
-
+    // --- Cloud Sync & JSON/CSV Backup ---
     fun syncNow() = viewModelScope.launch {
         isSyncing.value = true
         try {
-            val res = repo.syncManager.syncAccountSnapshot(uiState.value.settings)
+            repo.settingsRepo.updateSyncState(uiState.value.settings.lastSyncTimestamp, "SYNCING")
+            val res = repo.pushAllLocalToCloud(uiState.value.settings)
             res.onSuccess { stats ->
                 repo.settingsRepo.updateSyncState(stats.syncedAtMillis, "SYNCED")
-                _toastEvent.tryEmit("Synced (${stats.insertedOrUpdated} merged, ${stats.keptNewerLocal} kept local)")
+                _toastEvent.tryEmit("Cloud synced (${stats.insertedOrUpdated} items)")
             }.onFailure { err ->
                 repo.settingsRepo.updateSyncState(uiState.value.settings.lastSyncTimestamp, "ERROR")
                 _toastEvent.tryEmit("Sync error: ${err.message}")
@@ -357,6 +480,7 @@ class LifeLedgerViewModel @JvmOverloads constructor(
         val res = repo.syncManager.importAndMergeJson(jsonText)
         res.onSuccess { stats ->
             _toastEvent.tryEmit("Merged ${stats.insertedOrUpdated} records (${stats.keptNewerLocal} newer local kept)")
+            syncNow()
         }.onFailure { err ->
             _toastEvent.tryEmit("Invalid JSON backup: ${err.message}")
         }
@@ -371,7 +495,6 @@ class LifeLedgerViewModel @JvmOverloads constructor(
         val byDate = logs.associateBy { it.date }
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
-        // Current streak backwards from today (or yesterday if today isn't logged yet)
         var current = 0
         val cal = Calendar.getInstance()
         val todayStr = fmt.format(cal.time)
@@ -393,7 +516,6 @@ class LifeLedgerViewModel @JvmOverloads constructor(
             }
         }
 
-        // Best streak across sorted dates
         val sortedDates = byDate.keys.sorted()
         var best = 0
         var run = 0
@@ -439,5 +561,28 @@ class LifeLedgerViewModel @JvmOverloads constructor(
             }
         }
         return conflicts
+    }
+
+    companion object {
+        fun provideFactory(
+            databaseId: String,
+            currentUserId: String,
+            userEmail: String,
+            userDisplayName: String
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val db = FirebaseFirestore.getInstance(databaseId)
+                LifeLedgerViewModel(
+                    application = app,
+                    db = db,
+                    currentUserId = currentUserId,
+                    userEmail = userEmail,
+                    userDisplayName = userDisplayName
+                )
+            }
+        }
     }
 }

@@ -1,9 +1,9 @@
 package com.example.data
 
 import android.content.Context
+import com.example.R
 import com.example.data.local.LifeLedgerDao
 import com.example.data.local.LifeLedgerDatabase
-import com.example.data.local.SeedDataProvider
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
 import com.example.data.model.FitnessRecord
@@ -15,18 +15,37 @@ import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.model.TutoringSession
+import com.example.data.prefs.AppLanguage
+import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.UserSettings
 import com.example.data.prefs.UserSettingsRepository
+import com.example.data.remote.FirestoreSyncRepository
+import com.example.data.remote.RemoteSnapshot
 import com.example.data.sync.BackupAndSyncManager
+import com.example.data.sync.MergeStats
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 
-class LifeLedgerRepository(context: Context) {
-    private val db = LifeLedgerDatabase.getInstance(context)
-    val dao: LifeLedgerDao = db.dao()
+class LifeLedgerRepository(
+    context: Context,
+    db: FirebaseFirestore,
+    private val currentUserId: String
+) {
+    constructor(context: Context) : this(
+        context = context.applicationContext,
+        db = FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        ),
+        currentUserId = ""
+    )
+
+    private val localDb = LifeLedgerDatabase.getInstance(context)
+    val dao: LifeLedgerDao = localDb.dao()
     val settingsRepo = UserSettingsRepository(context)
     val syncManager = BackupAndSyncManager(context, dao)
-
-    suspend fun ensureSeeded() {
-        SeedDataProvider.seedIfEmpty(dao)
-    }
+    val firestoreRepo = FirestoreSyncRepository(db)
 
     val todos = dao.observeTodos()
     val plannerBlocks = dao.observePlannerBlocks()
@@ -40,35 +59,338 @@ class LifeLedgerRepository(context: Context) {
     val mediaItems = dao.observeMediaItems()
     val generatedReports = dao.observeGeneratedReports()
 
-    suspend fun upsertTodo(item: TodoItem) = dao.upsertTodo(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteTodo(id: String) = dao.deleteTodo(id)
+    suspend fun clearAllLocalTables() {
+        dao.clearTodos()
+        dao.clearPlannerBlocks()
+        dao.clearJapanExpenses()
+        dao.clearCashflowEntries()
+        dao.clearBudgetRules()
+        dao.clearFitnessRecords()
+        dao.clearTutoringSessions()
+        dao.clearRevisionBlocks()
+        dao.clearHabitLogs()
+        dao.clearMediaItems()
+        dao.clearGeneratedReports()
+    }
 
-    suspend fun upsertPlannerBlock(item: PlannerBlock) = dao.upsertPlannerBlock(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deletePlannerBlock(id: String) = dao.deletePlannerBlock(id)
+    suspend fun prepareSessionForUser(email: String, displayName: String) {
+        val currentSettings = settingsRepo.settings.first()
+        if (currentSettings.activeUserUid != currentUserId) {
+            clearAllLocalTables()
+        }
+        settingsRepo.setActiveUserProfile(currentUserId, email, displayName)
+        val refreshed = settingsRepo.settings.first()
+        firestoreRepo.upsertUserProfile(
+            userId = currentUserId,
+            displayName = refreshed.userName.ifBlank { displayName },
+            email = email,
+            settings = refreshed
+        )
+    }
 
-    suspend fun upsertJapanExpense(item: JapanExpense) = dao.upsertJapanExpense(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteJapanExpense(id: String) = dao.deleteJapanExpense(id)
+    fun observeRemoteProfileAndApply(): Flow<Result<com.example.data.remote.UserProfileDoc?>> =
+        firestoreRepo.observeUserProfile(currentUserId).onEach { result ->
+            result.getOrNull()?.let { doc ->
+                if (doc.displayName.isNotBlank()) settingsRepo.setUserName(doc.displayName)
+                AppLanguage.entries.firstOrNull { it.name == doc.language }?.let { settingsRepo.setLanguage(it) }
+                AppThemeMode.entries.firstOrNull { it.name == doc.themeMode }?.let { settingsRepo.setThemeMode(it) }
+                settingsRepo.setYenToEgpRate(doc.yenToEgpRate)
+                settingsRepo.setTargetWeightKg(doc.targetWeightKg)
+            }
+        }
 
-    suspend fun upsertCashflowEntry(item: CashflowEntry) = dao.upsertCashflowEntry(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteCashflowEntry(id: String) = dao.deleteCashflowEntry(id)
+    fun observeAndMergeTodos(): Flow<Result<RemoteSnapshot<TodoItem>>> =
+        firestoreRepo.observeTodos(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllTodosOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { remote ->
+                    val local = localMap[remote.id]
+                    local == null || remote.updatedAt >= local.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertTodos(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteTodo(it) }
+                }
+            }
+        }
 
-    suspend fun upsertBudgetRule(item: BudgetRule) = dao.upsertBudgetRule(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteBudgetRule(id: String) = dao.deleteBudgetRule(id)
+    fun observeAndMergePlannerBlocks(): Flow<Result<RemoteSnapshot<PlannerBlock>>> =
+        firestoreRepo.observePlannerBlocks(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllPlannerBlocksOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertPlannerBlocks(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deletePlannerBlock(it) }
+                }
+            }
+        }
 
-    suspend fun upsertFitnessRecord(item: FitnessRecord) = dao.upsertFitnessRecord(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteFitnessRecord(id: String) = dao.deleteFitnessRecord(id)
+    fun observeAndMergeJapanExpenses(): Flow<Result<RemoteSnapshot<JapanExpense>>> =
+        firestoreRepo.observeJapanExpenses(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllJapanExpensesOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertJapanExpenses(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteJapanExpense(it) }
+                }
+            }
+        }
 
-    suspend fun upsertTutoringSession(item: TutoringSession) = dao.upsertTutoringSession(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteTutoringSession(id: String) = dao.deleteTutoringSession(id)
+    fun observeAndMergeCashflow(): Flow<Result<RemoteSnapshot<CashflowEntry>>> =
+        firestoreRepo.observeCashflowEntries(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllCashflowOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertCashflowEntries(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteCashflowEntry(it) }
+                }
+            }
+        }
 
-    suspend fun upsertRevisionBlock(item: RevisionBlock) = dao.upsertRevisionBlock(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteRevisionBlock(id: String) = dao.deleteRevisionBlock(id)
+    fun observeAndMergeBudgetRules(): Flow<Result<RemoteSnapshot<BudgetRule>>> =
+        firestoreRepo.observeBudgetRules(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllBudgetRulesOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertBudgetRules(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteBudgetRule(it) }
+                }
+            }
+        }
 
-    suspend fun upsertHabitLog(item: HabitLog) = dao.upsertHabitLog(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteHabitLog(date: String) = dao.deleteHabitLog(date)
+    fun observeAndMergeFitness(): Flow<Result<RemoteSnapshot<FitnessRecord>>> =
+        firestoreRepo.observeFitnessRecords(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllFitnessRecordsOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertFitnessRecords(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteFitnessRecord(it) }
+                }
+            }
+        }
 
-    suspend fun upsertMediaItem(item: MediaItem) = dao.upsertMediaItem(item.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteMediaItem(id: String) = dao.deleteMediaItem(id)
+    fun observeAndMergeTutoring(): Flow<Result<RemoteSnapshot<TutoringSession>>> =
+        firestoreRepo.observeTutoringSessions(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllTutoringSessionsOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertTutoringSessions(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteTutoringSession(it) }
+                }
+            }
+        }
+
+    fun observeAndMergeRevision(): Flow<Result<RemoteSnapshot<RevisionBlock>>> =
+        firestoreRepo.observeRevisionBlocks(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllRevisionBlocksOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertRevisionBlocks(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteRevisionBlock(it) }
+                }
+            }
+        }
+
+    fun observeAndMergeHabits(): Flow<Result<RemoteSnapshot<HabitLog>>> =
+        firestoreRepo.observeHabitLogs(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllHabitLogsOnce().associateBy { it.date }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.date]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertHabitLogs(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.date }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteHabitLog(it) }
+                }
+            }
+        }
+
+    fun observeAndMergeMedia(): Flow<Result<RemoteSnapshot<MediaItem>>> =
+        firestoreRepo.observeMediaItems(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllMediaItemsOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertMediaItems(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteMediaItem(it) }
+                }
+            }
+        }
+
+    suspend fun pushProfileSettings(settings: UserSettings): Result<Unit> =
+        firestoreRepo.upsertUserProfile(
+            userId = currentUserId,
+            displayName = settings.userName,
+            email = settings.googleAccountEmail,
+            settings = settings
+        )
+
+    suspend fun pushAllLocalToCloud(settings: UserSettings): Result<MergeStats> {
+        var count = 0
+        var firstError: Throwable? = null
+        fun track(r: Result<Unit>) {
+            if (r.isSuccess) count++ else if (firstError == null) firstError = r.exceptionOrNull()
+        }
+        track(pushProfileSettings(settings))
+        dao.getAllTodosOnce().forEach { track(firestoreRepo.upsertTodo(currentUserId, it)) }
+        dao.getAllPlannerBlocksOnce().forEach { track(firestoreRepo.upsertPlannerBlock(currentUserId, it)) }
+        dao.getAllJapanExpensesOnce().forEach { track(firestoreRepo.upsertJapanExpense(currentUserId, it)) }
+        dao.getAllCashflowOnce().forEach { track(firestoreRepo.upsertCashflowEntry(currentUserId, it)) }
+        dao.getAllBudgetRulesOnce().forEach { track(firestoreRepo.upsertBudgetRule(currentUserId, it)) }
+        dao.getAllFitnessRecordsOnce().forEach { track(firestoreRepo.upsertFitnessRecord(currentUserId, it)) }
+        dao.getAllTutoringSessionsOnce().forEach { track(firestoreRepo.upsertTutoringSession(currentUserId, it)) }
+        dao.getAllRevisionBlocksOnce().forEach { track(firestoreRepo.upsertRevisionBlock(currentUserId, it)) }
+        dao.getAllHabitLogsOnce().forEach { track(firestoreRepo.upsertHabitLog(currentUserId, it)) }
+        dao.getAllMediaItemsOnce().forEach { track(firestoreRepo.upsertMediaItem(currentUserId, it)) }
+        return if (firstError != null && count == 0) {
+            Result.failure(firstError!!)
+        } else {
+            Result.success(MergeStats(insertedOrUpdated = count, keptNewerLocal = 0, syncedAtMillis = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun upsertTodo(item: TodoItem): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertTodo(stamped)
+        return firestoreRepo.upsertTodo(currentUserId, stamped)
+    }
+
+    suspend fun deleteTodo(id: String): Result<Unit> {
+        dao.deleteTodo(id)
+        return firestoreRepo.deleteTodo(currentUserId, id)
+    }
+
+    suspend fun upsertPlannerBlock(item: PlannerBlock): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertPlannerBlock(stamped)
+        return firestoreRepo.upsertPlannerBlock(currentUserId, stamped)
+    }
+
+    suspend fun deletePlannerBlock(id: String): Result<Unit> {
+        dao.deletePlannerBlock(id)
+        return firestoreRepo.deletePlannerBlock(currentUserId, id)
+    }
+
+    suspend fun upsertJapanExpense(item: JapanExpense): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertJapanExpense(stamped)
+        return firestoreRepo.upsertJapanExpense(currentUserId, stamped)
+    }
+
+    suspend fun deleteJapanExpense(id: String): Result<Unit> {
+        dao.deleteJapanExpense(id)
+        return firestoreRepo.deleteJapanExpense(currentUserId, id)
+    }
+
+    suspend fun upsertCashflowEntry(item: CashflowEntry): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertCashflowEntry(stamped)
+        return firestoreRepo.upsertCashflowEntry(currentUserId, stamped)
+    }
+
+    suspend fun deleteCashflowEntry(id: String): Result<Unit> {
+        dao.deleteCashflowEntry(id)
+        return firestoreRepo.deleteCashflowEntry(currentUserId, id)
+    }
+
+    suspend fun upsertBudgetRule(item: BudgetRule): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertBudgetRule(stamped)
+        return firestoreRepo.upsertBudgetRule(currentUserId, stamped)
+    }
+
+    suspend fun deleteBudgetRule(id: String): Result<Unit> {
+        dao.deleteBudgetRule(id)
+        return firestoreRepo.deleteBudgetRule(currentUserId, id)
+    }
+
+    suspend fun upsertFitnessRecord(item: FitnessRecord): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertFitnessRecord(stamped)
+        return firestoreRepo.upsertFitnessRecord(currentUserId, stamped)
+    }
+
+    suspend fun deleteFitnessRecord(id: String): Result<Unit> {
+        dao.deleteFitnessRecord(id)
+        return firestoreRepo.deleteFitnessRecord(currentUserId, id)
+    }
+
+    suspend fun upsertTutoringSession(item: TutoringSession): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertTutoringSession(stamped)
+        return firestoreRepo.upsertTutoringSession(currentUserId, stamped)
+    }
+
+    suspend fun deleteTutoringSession(id: String): Result<Unit> {
+        dao.deleteTutoringSession(id)
+        return firestoreRepo.deleteTutoringSession(currentUserId, id)
+    }
+
+    suspend fun upsertRevisionBlock(item: RevisionBlock): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertRevisionBlock(stamped)
+        return firestoreRepo.upsertRevisionBlock(currentUserId, stamped)
+    }
+
+    suspend fun deleteRevisionBlock(id: String): Result<Unit> {
+        dao.deleteRevisionBlock(id)
+        return firestoreRepo.deleteRevisionBlock(currentUserId, id)
+    }
+
+    suspend fun upsertHabitLog(item: HabitLog): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertHabitLog(stamped)
+        return firestoreRepo.upsertHabitLog(currentUserId, stamped)
+    }
+
+    suspend fun deleteHabitLog(date: String): Result<Unit> {
+        dao.deleteHabitLog(date)
+        return firestoreRepo.deleteHabitLog(currentUserId, date)
+    }
+
+    suspend fun upsertMediaItem(item: MediaItem): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertMediaItem(stamped)
+        return firestoreRepo.upsertMediaItem(currentUserId, stamped)
+    }
+
+    suspend fun deleteMediaItem(id: String): Result<Unit> {
+        dao.deleteMediaItem(id)
+        return firestoreRepo.deleteMediaItem(currentUserId, id)
+    }
 
     suspend fun upsertReport(item: GeneratedReport) = dao.upsertReport(item)
     suspend fun deleteReport(id: String) = dao.deleteReport(id)

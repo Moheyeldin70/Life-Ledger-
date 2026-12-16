@@ -1,0 +1,413 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function pastDate(offsetMs = 5000) {
+  return new Date(Date.now() - offsetMs);
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated user cannot read or write any user profile or subcollection", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("todos").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("todos").doc("t_1").set({
+      userId: ALICE_UID,
+      title: "Hack",
+      category: "Personal",
+      priority: "High",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+});
+
+test("Authenticated owner: user profile create, partial update, and security guards", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastDate(10000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      email: "alice@example.com",
+      language: "EN",
+      themeMode: "SYSTEM",
+      yenToEgpRate: 0.33,
+      targetWeightKg: 65.0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Partial update allowed fields succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      displayName: "Alice M.",
+      language: "AR",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Immutable createdAt mutation fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      createdAt: pastDate(500),
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Ghost field injection fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isAdmin: true,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Listing root /users is forbidden
+  await assertFails(aliceDb.collection("users").get());
+});
+
+test("Cross-user isolation: Bob cannot read or modify Alice's subcollections", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1").set({
+      userId: ALICE_UID,
+      title: "Finish Physics sheet",
+      category: "Study",
+      priority: "High",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("todos").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1").update({
+      title: "Tampered",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_1").delete()
+  );
+});
+
+test("Todos: rejects @DocumentId 'id' key, future timestamp, invalid priority, and oversized title", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = pastDate(5000);
+
+  // Rejects 'id' field in document body
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_bad_id").set({
+      id: "todo_bad_id",
+      userId: ALICE_UID,
+      title: "Valid title",
+      category: "Personal",
+      priority: "Medium",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Rejects future timestamp
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_future").set({
+      userId: ALICE_UID,
+      title: "Future write",
+      category: "Personal",
+      priority: "Medium",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: now,
+    })
+  );
+
+  // Rejects invalid priority enum
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_enum").set({
+      userId: ALICE_UID,
+      title: "Bad priority",
+      category: "Personal",
+      priority: "CRITICAL",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Partial update with optional completedAtMillis succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_ok").set({
+      userId: ALICE_UID,
+      title: "Read chapter 3",
+      category: "Study",
+      priority: "Low",
+      dueDate: "2026-12-16",
+      completed: false,
+      subtasksJson: "[]",
+      notes: "",
+      updatedAtMillis: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").doc("todo_ok").update({
+      completed: true,
+      completedAtMillis: Date.now(),
+      updatedAtMillis: Date.now(),
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
+test("All tracker subcollections accept valid Kotlin-mirrored create/update and list queries", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const userDoc = aliceDb.collection("users").doc(ALICE_UID);
+  const now = pastDate(5000);
+  const millis = Date.now();
+
+  await assertSucceeds(
+    userDoc.collection("plannerBlocks").doc("pb_1").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      dayOfWeek: 2,
+      startTime: "09:00",
+      endTime: "10:30",
+      title: "Math sprint",
+      subjectOrTag: "Study",
+      viewType: "Daily",
+      completed: false,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("japanExpenses").doc("jp_1").set({
+      userId: ALICE_UID,
+      dayLabel: "Day 1",
+      storeName: "Uniqlo",
+      productName: "Jacket",
+      quantity: 1,
+      unitPriceYen: 6990.0,
+      exchangeRateEgpPerYen: 0.33,
+      locationScope: "JAPAN",
+      category: "Apparel",
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("cashflowEntries").doc("cf_1").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      type: "INCOME",
+      partyOrItem: "Salary",
+      category: "Work",
+      amount: 5000.0,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("budgetRules").doc("br_1").set({
+      userId: ALICE_UID,
+      name: "Savings",
+      nameAr: "الادخار",
+      nameJa: "貯蓄",
+      percentage: 30.0,
+      categoryKey: "Savings",
+      colorHex: 0xFF059669,
+      sortOrder: 0,
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("fitnessRecords").doc("fit_1").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      heightCm: 175.0,
+      weightKg: 72.5,
+      bodyType: "Athletic",
+      bodyFatPercent: 16.5,
+      waterPercent: 59.0,
+      musclePercent: 42.0,
+      boneDensityKg: 3.1,
+      visceralFat: 5.0,
+      bmrKcal: 1760,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("tutoringSessions").doc("tut_1").set({
+      userId: ALICE_UID,
+      dayOfWeek: 0,
+      startTime: "16:00",
+      endTime: "17:30",
+      studentName: "Omar",
+      subject: "Physics",
+      freeBlock: false,
+      status: "UPCOMING",
+      feeAmount: 300.0,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("revisionBlocks").doc("rev_1").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      dayLabel: "Day 1",
+      subject: "Calculus",
+      topic: "Integrals",
+      durationMinutes: 90,
+      completed: false,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("habitLogs").doc("2026-12-16").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      status: "CLEAN",
+      reflectionNote: "Focused",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("mediaItems").doc("med_1").set({
+      userId: ALICE_UID,
+      title: "Frieren",
+      mediaType: "Anime",
+      status: "WATCHING",
+      completedEpisodes: 10,
+      totalEpisodes: 28,
+      rating: 10,
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // List queries on empty and populated subcollections succeed for owner
+  for (const col of [
+    "todos",
+    "plannerBlocks",
+    "japanExpenses",
+    "cashflowEntries",
+    "budgetRules",
+    "fitnessRecords",
+    "tutoringSessions",
+    "revisionBlocks",
+    "habitLogs",
+    "mediaItems",
+  ]) {
+    await assertSucceeds(userDoc.collection(col).get());
+  }
+
+  // Habit log ID must match date
+  await assertFails(
+    userDoc.collection("habitLogs").doc("wrong_id").set({
+      userId: ALICE_UID,
+      date: "2026-12-16",
+      status: "CLEAN",
+      reflectionNote: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});

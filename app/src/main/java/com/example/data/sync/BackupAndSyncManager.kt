@@ -1,11 +1,6 @@
 package com.example.data.sync
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.app.Activity
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.data.local.LifeLedgerDao
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
@@ -18,9 +13,6 @@ import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.model.TutoringSession
 import com.example.data.prefs.UserSettings
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -29,11 +21,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-data class GoogleSignInResult(
-    val email: String,
-    val displayName: String
-)
 
 data class MergeStats(
     val insertedOrUpdated: Int,
@@ -45,44 +32,6 @@ class BackupAndSyncManager(
     private val context: Context,
     private val dao: LifeLedgerDao
 ) {
-    private fun Context?.findActivity(): Activity? {
-        var current = this
-        while (current is ContextWrapper) {
-            if (current is Activity) return current
-            current = current.baseContext
-        }
-        return null
-    }
-
-    suspend fun signInWithGoogle(activityContext: Context, clientId: String): Result<GoogleSignInResult> {
-        if (clientId.isBlank()) {
-            return Result.failure(IllegalStateException("CLIENT_ID_MISSING"))
-        }
-        val activity = activityContext.findActivity()
-            ?: return Result.failure(IllegalStateException("Activity context unavailable"))
-
-        return try {
-            val credentialManager = CredentialManager.create(activity)
-            val googleOption = GetSignInWithGoogleOption.Builder(clientId.trim()).build()
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleOption)
-                .build()
-            val response = credentialManager.getCredential(activity, request)
-            val googleCred = GoogleIdTokenCredential.createFrom(response.credential.data)
-            Result.success(
-                GoogleSignInResult(
-                    email = googleCred.id,
-                    displayName = googleCred.displayName ?: googleCred.id
-                )
-            )
-        } catch (e: GetCredentialCancellationException) {
-            Result.failure(IllegalStateException("Sign-in cancelled"))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
 
     suspend fun exportAllToJson(settings: UserSettings): String = withContext(Dispatchers.IO) {
         val root = JSONObject()

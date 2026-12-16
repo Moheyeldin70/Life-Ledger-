@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's profile and global preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name for PDF headers and profile." },
+        "email": { "type": "string", "description": "User email from Google Sign-In." },
+        "language": { "type": "string", "enum": ["EN", "AR", "JA"], "description": "Preferred UI language." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"], "description": "Preferred theme." },
+        "yenToEgpRate": { "type": "number", "description": "Default JPY to EGP exchange rate." },
+        "targetWeightKg": { "type": "number", "description": "Target body weight in kg." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "email", "language", "themeMode", "yenToEgpRate", "targetWeightKg", "createdAt", "updatedAt"]
+    },
+    "TodoItemDoc": {
+      "title": "TodoItemDoc",
+      "description": "Personal to-do item owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "priority": { "type": "string", "enum": ["High", "Medium", "Low"] },
+        "dueDate": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "completedAtMillis": { "type": "integer" },
+        "subtasksJson": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "category", "priority", "dueDate", "completed", "subtasksJson", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "PlannerBlockDoc": {
+      "title": "PlannerBlockDoc",
+      "description": "Scheduled daily, weekly, or exam study block.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "dayOfWeek": { "type": "integer" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "title": { "type": "string" },
+        "subjectOrTag": { "type": "string" },
+        "viewType": { "type": "string", "enum": ["Daily", "Weekly", "Exam"] },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "date", "dayOfWeek", "startTime", "endTime", "title", "subjectOrTag", "viewType", "completed", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "JapanExpenseDoc": {
+      "title": "JapanExpenseDoc",
+      "description": "Dual-currency Japan trip expense item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayLabel": { "type": "string" },
+        "storeName": { "type": "string" },
+        "productName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "unitPriceYen": { "type": "number" },
+        "exchangeRateEgpPerYen": { "type": "number" },
+        "locationScope": { "type": "string", "enum": ["JAPAN", "EGYPT"] },
+        "category": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dayLabel", "storeName", "productName", "quantity", "unitPriceYen", "exchangeRateEgpPerYen", "locationScope", "category", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "CashflowEntryDoc": {
+      "title": "CashflowEntryDoc",
+      "description": "Income or expense ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "partyOrItem": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "date", "type", "partyOrItem", "category", "amount", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "BudgetRuleDoc": {
+      "title": "BudgetRuleDoc",
+      "description": "Custom percentage allocation rule for budget splitting.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameJa": { "type": "string" },
+        "percentage": { "type": "number" },
+        "categoryKey": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "nameAr", "nameJa", "percentage", "categoryKey", "colorHex", "sortOrder", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "FitnessRecordDoc": {
+      "title": "FitnessRecordDoc",
+      "description": "Body composition and fitness measurement snapshot.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "heightCm": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "bodyType": { "type": "string" },
+        "bodyFatPercent": { "type": "number" },
+        "waterPercent": { "type": "number" },
+        "musclePercent": { "type": "number" },
+        "boneDensityKg": { "type": "number" },
+        "visceralFat": { "type": "number" },
+        "bmrKcal": { "type": "integer" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "date", "heightCm", "weightKg", "bodyType", "bodyFatPercent", "waterPercent", "musclePercent", "boneDensityKg", "visceralFat", "bmrKcal", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "TutoringSessionDoc": {
+      "title": "TutoringSessionDoc",
+      "description": "Weekly tutoring session or protected free block.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayOfWeek": { "type": "integer" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "studentName": { "type": "string" },
+        "subject": { "type": "string" },
+        "freeBlock": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["UPCOMING", "COMPLETED", "CANCELLED"] },
+        "feeAmount": { "type": "number" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dayOfWeek", "startTime", "endTime", "studentName", "subject", "freeBlock", "status", "feeAmount", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "RevisionBlockDoc": {
+      "title": "RevisionBlockDoc",
+      "description": "Intensive revision study block.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "dayLabel": { "type": "string" },
+        "subject": { "type": "string" },
+        "topic": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "date", "dayLabel", "subject", "topic", "durationMinutes", "completed", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "HabitLogDoc": {
+      "title": "HabitLogDoc",
+      "description": "Daily habit check-in log keyed by date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string", "enum": ["CLEAN", "RELAPSE"] },
+        "reflectionNote": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "date", "status", "reflectionNote", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "MediaItemDoc": {
+      "title": "MediaItemDoc",
+      "description": "Entertainment and media progress entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "status": { "type": "string", "enum": ["COMPLETED", "WATCHING", "PLANNED"] },
+        "completedEpisodes": { "type": "integer" },
+        "totalEpisodes": { "type": "integer" },
+        "rating": { "type": "integer" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mediaType", "status", "completedEpisodes", "totalEpisodes", "rating", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and global preferences document."
+    },
+    "/users/{userId}/todos/{todoId}": {
+      "schema": { "$ref": "#/entities/TodoItemDoc" },
+      "description": "User's private to-do items."
+    },
+    "/users/{userId}/plannerBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/PlannerBlockDoc" },
+      "description": "User's private planner schedule blocks."
+    },
+    "/users/{userId}/japanExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/JapanExpenseDoc" },
+      "description": "User's private Japan trip expenses."
+    },
+    "/users/{userId}/cashflowEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashflowEntryDoc" },
+      "description": "User's private income and expense ledger."
+    },
+    "/users/{userId}/budgetRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/BudgetRuleDoc" },
+      "description": "User's private budget split rules."
+    },
+    "/users/{userId}/fitnessRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FitnessRecordDoc" },
+      "description": "User's private fitness and body composition logs."
+    },
+    "/users/{userId}/tutoringSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TutoringSessionDoc" },
+      "description": "User's private tutoring schedule."
+    },
+    "/users/{userId}/revisionBlocks/{revisionId}": {
+      "schema": { "$ref": "#/entities/RevisionBlockDoc" },
+      "description": "User's private intensive revision timetable."
+    },
+    "/users/{userId}/habitLogs/{logId}": {
+      "schema": { "$ref": "#/entities/HabitLogDoc" },
+      "description": "User's private habit check-in logs."
+    },
+    "/users/{userId}/mediaItems/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItemDoc" },
+      "description": "User's private media tracker items."
+    }
+  }
+}

@@ -121,7 +121,6 @@ data class AppStrings(
     val themeLight: String,
     val themeDark: String,
     val syncSection: String,
-    val googleClientIdLabel: String,
     val signInGoogleButton: String,
     val signOutButton: String,
     val syncNowButton: String,
@@ -132,7 +131,13 @@ data class AppStrings(
     val privacyPinLabel: String,
     val backLabel: String,
     val notesLabel: String,
-    val emptyStateMessage: String
+    val emptyStateMessage: String,
+    val authTagline: String,
+    val authSubtitle: String,
+    val addBudgetRuleButton: String,
+    val applyStarterSplitButton: String,
+    val ruleNameLabel: String,
+    val percentageLabel: String
 )
 
 val EnglishStrings = AppStrings(
@@ -252,8 +257,7 @@ val EnglishStrings = AppStrings(
     themeSystem = "System",
     themeLight = "Light",
     themeDark = "Dark",
-    syncSection = "Google Account Sync & Backup",
-    googleClientIdLabel = "Google OAuth Web Client ID",
+    syncSection = "Google Account Cloud Sync & Backup",
     signInGoogleButton = "Sign in with Google",
     signOutButton = "Sign out",
     syncNowButton = "Sync Now",
@@ -264,7 +268,13 @@ val EnglishStrings = AppStrings(
     privacyPinLabel = "Habit Privacy PIN (optional 4 digits)",
     backLabel = "Back",
     notesLabel = "Notes",
-    emptyStateMessage = "No records yet. Tap + to add your first entry."
+    emptyStateMessage = "No records yet. Tap + to add your first entry.",
+    authTagline = "Your Personal Life, Synced Across Devices",
+    authSubtitle = "Sign in with your Google account to create your private workspace and keep your tasks, finances, and trackers backed up.",
+    addBudgetRuleButton = "Add Rule",
+    applyStarterSplitButton = "Apply 30/30/30/10 Starter Split",
+    ruleNameLabel = "Category / Rule Name",
+    percentageLabel = "Percentage (%)"
 )
 
 val ArabicStrings = AppStrings(
@@ -384,8 +394,7 @@ val ArabicStrings = AppStrings(
     themeSystem = "النظام",
     themeLight = "فاتح",
     themeDark = "داكن",
-    syncSection = "مزامنة حساب جوجل والنسخ الاحتياطي",
-    googleClientIdLabel = "معرّف عميل Google OAuth",
+    syncSection = "مزامنة السحابة وحساب جوجل",
     signInGoogleButton = "تسجيل الدخول بجوجل",
     signOutButton = "تسجيل الخروج",
     syncNowButton = "مزامنة الآن",
@@ -396,7 +405,13 @@ val ArabicStrings = AppStrings(
     privacyPinLabel = "رمز قفل العادات (4 أرقام اختياري)",
     backLabel = "رجوع",
     notesLabel = "ملاحظات",
-    emptyStateMessage = "لا توجد سجلات بعد. اضغط + للإضافة."
+    emptyStateMessage = "لا توجد سجلات بعد. اضغط + للإضافة.",
+    authTagline = "حياتك اليومية وميزانيتك ومذاكرتك في مكان واحد",
+    authSubtitle = "سجّل الدخول بحسابك في جوجل لفتح مساحتك الخاصة وحفظ ومزامنة مهامك ومصاريفك وتقاريرك تلقائياً.",
+    addBudgetRuleButton = "إضافة بند",
+    applyStarterSplitButton = "تطبيق تقسيمة 30/30/30/10 المقترحة",
+    ruleNameLabel = "اسم البند",
+    percentageLabel = "النسبة (%)"
 )
 
 val JapaneseStrings = AppStrings(
@@ -517,7 +532,6 @@ val JapaneseStrings = AppStrings(
     themeLight = "ライト",
     themeDark = "ダーク",
     syncSection = "Googleアカウント同期とバックアップ",
-    googleClientIdLabel = "Google OAuth クライアントID",
     signInGoogleButton = "Googleでログイン",
     signOutButton = "ログアウト",
     syncNowButton = "今すぐ同期",
@@ -528,7 +542,13 @@ val JapaneseStrings = AppStrings(
     privacyPinLabel = "習慣ロック用暗証番号（4桁・任意）",
     backLabel = "戻る",
     notesLabel = "メモ",
-    emptyStateMessage = "記録がまだありません。「＋」から追加してください。"
+    emptyStateMessage = "記録がまだありません。「＋」から追加してください。",
+    authTagline = "日々の予定・家計・学習・健康をひとつに",
+    authSubtitle = "Googleアカウントでログインして、あなた専用の安全な台帳とクラウド同期を始めましょう。",
+    addBudgetRuleButton = "配分ルール追加",
+    applyStarterSplitButton = "30/30/30/10の基本配分を適用",
+    ruleNameLabel = "項目名",
+    percentageLabel = "割合 (%)"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

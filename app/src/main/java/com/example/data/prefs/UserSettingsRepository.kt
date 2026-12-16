@@ -21,28 +21,28 @@ enum class AppLanguage(val code: String, val nativeLabel: String) {
 enum class AppThemeMode { SYSTEM, LIGHT, DARK }
 
 data class UserSettings(
-    val userName: String = "Moheyeldin Emad",
+    val activeUserUid: String = "",
+    val userName: String = "",
     val language: AppLanguage = AppLanguage.EN,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val habitDiscreteMode: Boolean = false,
     val habitPinCode: String = "",
-    val googleClientId: String = "",
     val googleAccountEmail: String = "",
     val googleAccountName: String = "",
     val lastSyncTimestamp: Long = 0L,
-    val syncStatus: String = "OFFLINE_READY", // OFFLINE_READY, NEEDS_CLIENT_ID, SIGNED_IN, SYNCED, ERROR
+    val syncStatus: String = "SYNCED", // SYNCED, SYNCING, OFFLINE, ERROR
     val yenToEgpRate: Double = 0.33,
-    val targetWeightKg: Double = 72.0
+    val targetWeightKg: Double = 70.0
 )
 
 class UserSettingsRepository(private val context: Context) {
     private object Keys {
+        val ACTIVE_USER_UID = stringPreferencesKey("active_user_uid")
         val USER_NAME = stringPreferencesKey("user_name")
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HABIT_DISCRETE = booleanPreferencesKey("habit_discrete")
         val HABIT_PIN = stringPreferencesKey("habit_pin")
-        val GOOGLE_CLIENT_ID = stringPreferencesKey("google_client_id")
         val GOOGLE_EMAIL = stringPreferencesKey("google_email")
         val GOOGLE_NAME = stringPreferencesKey("google_name")
         val LAST_SYNC = longPreferencesKey("last_sync")
@@ -53,23 +53,52 @@ class UserSettingsRepository(private val context: Context) {
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
-            userName = prefs[Keys.USER_NAME] ?: "Moheyeldin Emad",
+            activeUserUid = prefs[Keys.ACTIVE_USER_UID] ?: "",
+            userName = prefs[Keys.USER_NAME] ?: "",
             language = AppLanguage.entries.firstOrNull { it.code == prefs[Keys.LANGUAGE] } ?: AppLanguage.EN,
             themeMode = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] } ?: AppThemeMode.SYSTEM,
             habitDiscreteMode = prefs[Keys.HABIT_DISCRETE] ?: false,
             habitPinCode = prefs[Keys.HABIT_PIN] ?: "",
-            googleClientId = prefs[Keys.GOOGLE_CLIENT_ID] ?: "",
             googleAccountEmail = prefs[Keys.GOOGLE_EMAIL] ?: "",
             googleAccountName = prefs[Keys.GOOGLE_NAME] ?: "",
             lastSyncTimestamp = prefs[Keys.LAST_SYNC] ?: 0L,
-            syncStatus = prefs[Keys.SYNC_STATUS] ?: "OFFLINE_READY",
+            syncStatus = prefs[Keys.SYNC_STATUS] ?: "SYNCED",
             yenToEgpRate = prefs[Keys.YEN_RATE] ?: 0.33,
-            targetWeightKg = prefs[Keys.TARGET_WEIGHT] ?: 72.0
+            targetWeightKg = prefs[Keys.TARGET_WEIGHT] ?: 70.0
         )
     }
 
+    suspend fun setActiveUserProfile(uid: String, email: String, displayName: String) {
+        context.dataStore.edit {
+            val previousUid = it[Keys.ACTIVE_USER_UID] ?: ""
+            it[Keys.ACTIVE_USER_UID] = uid
+            it[Keys.GOOGLE_EMAIL] = email
+            it[Keys.GOOGLE_NAME] = displayName
+            if (previousUid != uid || (it[Keys.USER_NAME].isNullOrBlank() && displayName.isNotBlank())) {
+                it[Keys.USER_NAME] = displayName.ifBlank { email.substringBefore("@") }
+            }
+            if (previousUid != uid) {
+                it[Keys.HABIT_PIN] = ""
+                it[Keys.HABIT_DISCRETE] = false
+                it[Keys.LAST_SYNC] = 0L
+            }
+            it[Keys.SYNC_STATUS] = "SYNCED"
+        }
+    }
+
+    suspend fun clearSessionOnSignOut() {
+        context.dataStore.edit {
+            it[Keys.ACTIVE_USER_UID] = ""
+            it[Keys.GOOGLE_EMAIL] = ""
+            it[Keys.GOOGLE_NAME] = ""
+            it[Keys.USER_NAME] = ""
+            it[Keys.LAST_SYNC] = 0L
+            it[Keys.SYNC_STATUS] = "OFFLINE"
+        }
+    }
+
     suspend fun setUserName(name: String) {
-        context.dataStore.edit { it[Keys.USER_NAME] = name.ifBlank { "User" } }
+        context.dataStore.edit { it[Keys.USER_NAME] = name }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -86,23 +115,6 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun setHabitPinCode(pin: String) {
         context.dataStore.edit { it[Keys.HABIT_PIN] = pin }
-    }
-
-    suspend fun setGoogleClientId(clientId: String) {
-        context.dataStore.edit {
-            it[Keys.GOOGLE_CLIENT_ID] = clientId.trim()
-            if (clientId.isBlank()) {
-                it[Keys.SYNC_STATUS] = "OFFLINE_READY"
-            }
-        }
-    }
-
-    suspend fun setGoogleAccount(email: String, name: String) {
-        context.dataStore.edit {
-            it[Keys.GOOGLE_EMAIL] = email
-            it[Keys.GOOGLE_NAME] = name
-            it[Keys.SYNC_STATUS] = if (email.isNotBlank()) "SIGNED_IN" else "OFFLINE_READY"
-        }
     }
 
     suspend fun updateSyncState(timestamp: Long, status: String) {

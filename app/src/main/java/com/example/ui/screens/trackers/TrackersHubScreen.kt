@@ -111,7 +111,9 @@ fun TrackersHubScreen(
                     onConsumedInitialDialog = onConsumedQuickDialog,
                     onUpsertCashflow = viewModel::upsertCashflowEntry,
                     onDeleteCashflow = viewModel::deleteCashflowEntry,
-                    onUpsertBudgetRule = viewModel::upsertBudgetRule
+                    onUpsertBudgetRule = viewModel::upsertBudgetRule,
+                    onDeleteBudgetRule = viewModel::deleteBudgetRule,
+                    onApplyStarterSplit = viewModel::applyStarterBudgetSplit
                 )
                 TrackerRoute.FITNESS -> FitnessScreen(
                     state = state,

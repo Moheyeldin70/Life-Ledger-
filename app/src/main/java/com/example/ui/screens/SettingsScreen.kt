@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -64,8 +65,6 @@ fun SettingsScreen(
     onUpdateLanguage: (AppLanguage) -> Unit,
     onUpdateTheme: (AppThemeMode) -> Unit,
     onUpdateHabitPin: (String) -> Unit,
-    onUpdateGoogleClientId: (String) -> Unit,
-    onSignInGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit,
     onSyncNow: () -> Unit,
     onBuildJsonExport: suspend () -> String,
@@ -78,7 +77,6 @@ fun SettingsScreen(
 
     var nameInput by remember(state.settings.userName) { mutableStateOf(state.settings.userName) }
     var pinInput by remember(state.settings.habitPinCode) { mutableStateOf(state.settings.habitPinCode) }
-    var clientIdInput by remember(state.settings.googleClientId) { mutableStateOf(state.settings.googleClientId) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -190,7 +188,7 @@ fun SettingsScreen(
             }
         }
 
-        // Google Account Sync & Backup
+        // Google Account Cloud Sync & Backup
         item {
             SectionCard {
                 Row(
@@ -222,7 +220,9 @@ fun SettingsScreen(
 
                 if (state.settings.googleAccountEmail.isNotBlank()) {
                     Text(
-                        text = "${state.settings.googleAccountName} (${state.settings.googleAccountEmail})",
+                        text = listOf(state.settings.googleAccountName, state.settings.googleAccountEmail)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • "),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(6.dp))
@@ -234,33 +234,23 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                OutlinedTextField(
-                    value = clientIdInput,
-                    onValueChange = {
-                        clientIdInput = it
-                        onUpdateGoogleClientId(it)
-                    },
-                    label = { Text(strings.googleClientIdLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (!state.syncErrorMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.syncErrorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarmAmberSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
 
-                Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.settings.googleAccountEmail.isBlank()) {
-                        OutlinedButton(
-                            onClick = onSignInGoogle,
-                            modifier = Modifier.weight(1f).testTag("google_signin_button")
-                        ) {
-                            Text(strings.signInGoogleButton)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onSignOutGoogle,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(strings.signOutButton)
-                        }
+                    OutlinedButton(
+                        onClick = onSignOutGoogle,
+                        modifier = Modifier.weight(1f).testTag("google_signout_button")
+                    ) {
+                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.signOutButton)
                     }
 
                     Button(
