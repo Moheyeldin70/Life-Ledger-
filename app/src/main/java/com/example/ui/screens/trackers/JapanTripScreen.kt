@@ -1,0 +1,289 @@
+package com.example.ui.screens.trackers
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.JapanExpense
+import com.example.i18n.LocalAppStrings
+import com.example.ui.LifeLedgerUiState
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.SectionCard
+import com.example.ui.theme.CrimsonError
+import java.util.Locale
+
+@Composable
+fun JapanTripScreen(
+    state: LifeLedgerUiState,
+    onUpsert: (JapanExpense) -> Unit,
+    onDelete: (JapanExpense) -> Unit,
+    onUpdateRate: (Double) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var scopeFilter by remember { mutableStateOf("ALL") } // ALL, JAPAN, EGYPT
+    var editingItem by remember { mutableStateOf<JapanExpense?>(null) }
+    var showDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<JapanExpense?>(null) }
+
+    val inJapanItems = state.japanExpenses.filter { it.locationScope == "JAPAN" }
+    val inEgyptItems = state.japanExpenses.filter { it.locationScope == "EGYPT" }
+    val japanSubYen = inJapanItems.sumOf { it.totalYen }
+    val egyptSubYen = inEgyptItems.sumOf { it.totalYen }
+    val grandYen = state.japanExpenses.sumOf { it.totalYen }
+    val grandEgp = state.japanExpenses.sumOf { it.totalEgp }
+
+    val filtered = state.japanExpenses.filter { scopeFilter == "ALL" || it.locationScope == scopeFilter }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { editingItem = null; showDialog = true },
+                modifier = Modifier.testTag("add_japan_expense_fab")
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = strings.addButton)
+            }
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(132.dp)) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_japan_banner),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xCC0F172A))))
+                        )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(16.dp)
+                        ) {
+                            Text(strings.trackerJapanTitle, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            Text(
+                                text = "¥${String.format(Locale.US, "%,.0f", grandYen)}  •  ${String.format(Locale.US, "%,.0f", grandEgp)} EGP",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFFBBF24)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.inJapan, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("¥${String.format(Locale.US, "%,.0f", japanSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", inJapanItems.sumOf { it.totalEgp })} EGP", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.inEgypt, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("¥${String.format(Locale.US, "%,.0f", egyptSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", inEgyptItems.sumOf { it.totalEgp })} EGP", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.grandTotal, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("¥${String.format(Locale.US, "%,.0f", grandYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("${String.format(Locale.US, "%,.0f", grandEgp)} EGP", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    var rateInput by remember(state.settings.yenToEgpRate) { mutableStateOf(state.settings.yenToEgpRate.toString()) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = rateInput,
+                            onValueChange = {
+                                rateInput = it
+                                it.toDoubleOrNull()?.let { r -> if (r > 0) onUpdateRate(r) }
+                            },
+                            label = { Text(strings.exchangeRateLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = scopeFilter == "ALL", onClick = { scopeFilter = "ALL" }, label = { Text(strings.allFilter) })
+                    FilterChip(selected = scopeFilter == "JAPAN", onClick = { scopeFilter = "JAPAN" }, label = { Text(strings.inJapan) })
+                    FilterChip(selected = scopeFilter == "EGYPT", onClick = { scopeFilter = "EGYPT" }, label = { Text(strings.inEgypt) })
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                item { EmptyStateCard(strings.emptyStateMessage) }
+            } else {
+                items(filtered, key = { it.id }) { item ->
+                    SectionCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.productName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "${item.dayLabel} • ${item.storeName} • ${if (item.locationScope == "JAPAN") strings.inJapan else strings.inEgypt}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${item.quantity} × ¥${String.format(Locale.US, "%.0f", item.unitPriceYen)} = ¥${String.format(Locale.US, "%,.0f", item.totalYen)} (${String.format(Locale.US, "%.0f", item.totalEgp)} EGP)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = { editingItem = item; showDialog = true }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                            }
+                            IconButton(onClick = { pendingDelete = item }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(64.dp)) }
+        }
+    }
+
+    if (showDialog) {
+        JapanExpenseDialog(
+            initial = editingItem,
+            defaultRate = state.settings.yenToEgpRate,
+            onDismiss = { showDialog = false },
+            onSave = {
+                onUpsert(it)
+                showDialog = false
+            }
+        )
+    }
+
+    pendingDelete?.let { target ->
+        ConfirmDeleteDialog(
+            itemName = target.productName,
+            onConfirm = { onDelete(target); pendingDelete = null },
+            onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun JapanExpenseDialog(
+    initial: JapanExpense?,
+    defaultRate: Double,
+    onDismiss: () -> Unit,
+    onSave: (JapanExpense) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "Day 1") }
+    var storeName by remember { mutableStateOf(initial?.storeName ?: "Uniqlo") }
+    var productName by remember { mutableStateOf(initial?.productName ?: "") }
+    var quantity by remember { mutableStateOf((initial?.quantity ?: 1).toString()) }
+    var unitPrice by remember { mutableStateOf((initial?.unitPriceYen ?: 1990.0).toString()) }
+    var scope by remember { mutableStateOf(initial?.locationScope ?: "JAPAN") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) strings.addExpense else strings.editButton) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = storeName, onValueChange = { storeName = it }, label = { Text(strings.storeLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text(strings.productLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text(strings.qtyLabel) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = unitPrice, onValueChange = { unitPrice = it }, label = { Text(strings.unitPriceYen) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = scope == "JAPAN", onClick = { scope = "JAPAN" }, label = { Text(strings.inJapan) })
+                    FilterChip(selected = scope == "EGYPT", onClick = { scope = "EGYPT" }, label = { Text(strings.inEgypt) })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = productName.isNotBlank(),
+                onClick = {
+                    val base = initial ?: JapanExpense(dayLabel = dayLabel, storeName = storeName, productName = productName)
+                    onSave(
+                        base.copy(
+                            dayLabel = dayLabel.trim(),
+                            storeName = storeName.trim(),
+                            productName = productName.trim(),
+                            quantity = quantity.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                            unitPriceYen = unitPrice.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                            exchangeRateEgpPerYen = defaultRate,
+                            locationScope = scope
+                        )
+                    )
+                }
+            ) { Text(strings.saveButton) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancelButton) } }
+    )
+}

@@ -1,0 +1,316 @@
+package com.example.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.prefs.AppLanguage
+import com.example.data.prefs.AppThemeMode
+import com.example.i18n.LocalAppStrings
+import com.example.i18n.stringsFor
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ProductivityScreen
+import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.trackers.TrackerRoute
+import com.example.ui.screens.trackers.TrackersHubScreen
+import com.example.ui.theme.LifeLedgerTheme
+
+enum class AppTab { HOME, TASKS, TRACKERS, REPORTS, SETTINGS }
+
+private data class NavItemSpec(
+    val tab: AppTab,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LifeLedgerApp(viewModel: LifeLedgerViewModel = viewModel()) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val strings = remember(state.settings.language) { stringsFor(state.settings.language) }
+    val layoutDirection = if (state.settings.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var activeTracker by remember { mutableStateOf(TrackerRoute.HUB) }
+    var quickAddTask by remember { mutableStateOf(false) }
+    var quickAddExpense by remember { mutableStateOf(false) }
+    var quickAddFitness by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.toastEvent.collect { msg ->
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.undoEvent.collect { undo ->
+            val res = snackbarHostState.showSnackbar(
+                message = "${strings.deletedNotice}: ${undo.message}",
+                actionLabel = strings.undoLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                viewModel.executeUndo(undo)
+            }
+        }
+    }
+
+    val navItems = listOf(
+        NavItemSpec(AppTab.HOME, strings.navHome, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+        NavItemSpec(AppTab.TASKS, strings.navTasks, Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
+        NavItemSpec(AppTab.TRACKERS, strings.navTrackers, Icons.Filled.GridView, Icons.Outlined.GridView),
+        NavItemSpec(AppTab.REPORTS, strings.navReports, Icons.Filled.Assessment, Icons.Outlined.Assessment),
+        NavItemSpec(AppTab.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    )
+
+    CompositionLocalProvider(
+        LocalAppStrings provides strings,
+        LocalLayoutDirection provides layoutDirection
+    ) {
+        LifeLedgerTheme(
+            themeMode = state.settings.themeMode,
+            language = state.settings.language
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isWide = maxWidth >= 600.dp
+
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        TopAppBar(
+                            title = { Text(strings.appTitle) },
+                            actions = {
+                                TextButton(
+                                    onClick = {
+                                        val next = when (state.settings.language) {
+                                            AppLanguage.EN -> AppLanguage.AR
+                                            AppLanguage.AR -> AppLanguage.JA
+                                            AppLanguage.JA -> AppLanguage.EN
+                                        }
+                                        viewModel.setLanguage(next)
+                                    },
+                                    modifier = Modifier.testTag("topbar_language_toggle")
+                                ) {
+                                    Text(state.settings.language.code.uppercase())
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val nextTheme = if (state.settings.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                        viewModel.setThemeMode(nextTheme)
+                                    },
+                                    modifier = Modifier.testTag("topbar_theme_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.settings.themeMode == AppThemeMode.DARK) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                        contentDescription = strings.themeLabel
+                                    )
+                                }
+                            }
+                        )
+                    },
+                    bottomBar = {
+                        if (!isWide) {
+                            NavigationBar {
+                                navItems.forEach { item ->
+                                    val selected = currentTab == item.tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = item.tab
+                                            if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        label = { Text(item.label, maxLines = 1) },
+                                        modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        if (isWide) {
+                            NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                                navItems.forEach { item ->
+                                    val selected = currentTab == item.tab
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = item.tab
+                                            if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        label = { Text(item.label) }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
+
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
+                                when (currentTab) {
+                                    AppTab.HOME -> DashboardScreen(
+                                        state = state,
+                                        isWideScreen = isWide,
+                                        onQuickAddTask = {
+                                            quickAddTask = true
+                                            currentTab = AppTab.TASKS
+                                        },
+                                        onQuickAddExpense = {
+                                            quickAddExpense = true
+                                            activeTracker = TrackerRoute.BUDGET
+                                            currentTab = AppTab.TRACKERS
+                                        },
+                                        onQuickLogFitness = {
+                                            quickAddFitness = true
+                                            activeTracker = TrackerRoute.FITNESS
+                                            currentTab = AppTab.TRACKERS
+                                        },
+                                        onQuickCheckInHabit = { viewModel.markCleanToday("") },
+                                        onNavigateReports = { currentTab = AppTab.REPORTS },
+                                        onOpenTracker = { route ->
+                                            when (route) {
+                                                "tasks" -> currentTab = AppTab.TASKS
+                                                "japan" -> { activeTracker = TrackerRoute.JAPAN; currentTab = AppTab.TRACKERS }
+                                                "budget" -> { activeTracker = TrackerRoute.BUDGET; currentTab = AppTab.TRACKERS }
+                                                "fitness" -> { activeTracker = TrackerRoute.FITNESS; currentTab = AppTab.TRACKERS }
+                                                "revision" -> { activeTracker = TrackerRoute.REVISION; currentTab = AppTab.TRACKERS }
+                                                "habit" -> { activeTracker = TrackerRoute.HABIT; currentTab = AppTab.TRACKERS }
+                                                "media" -> { activeTracker = TrackerRoute.MEDIA; currentTab = AppTab.TRACKERS }
+                                            }
+                                        },
+                                        onToggleTodo = viewModel::toggleTodo,
+                                        onToggleRevision = viewModel::toggleRevisionBlock
+                                    )
+
+                                    AppTab.TASKS -> ProductivityScreen(
+                                        state = state,
+                                        openAddTodoDialogInitially = quickAddTask,
+                                        onConsumedInitialDialog = { quickAddTask = false },
+                                        onUpsertTodo = viewModel::upsertTodo,
+                                        onToggleTodo = viewModel::toggleTodo,
+                                        onDeleteTodo = viewModel::deleteTodo,
+                                        onUpsertPlannerBlock = viewModel::upsertPlannerBlock,
+                                        onTogglePlannerBlock = viewModel::togglePlannerBlock,
+                                        onDeletePlannerBlock = viewModel::deletePlannerBlock
+                                    )
+
+                                    AppTab.TRACKERS -> TrackersHubScreen(
+                                        state = state,
+                                        activeTracker = activeTracker,
+                                        openAddExpenseInitially = quickAddExpense,
+                                        openAddFitnessInitially = quickAddFitness,
+                                        onConsumedQuickDialog = {
+                                            quickAddExpense = false
+                                            quickAddFitness = false
+                                        },
+                                        onSelectTracker = { activeTracker = it },
+                                        viewModel = viewModel
+                                    )
+
+                                    AppTab.REPORTS -> ReportsScreen(
+                                        state = state,
+                                        onGenerateReport = viewModel::generatePdfReport,
+                                        onDeleteReport = viewModel::deleteGeneratedReport
+                                    )
+
+                                    AppTab.SETTINGS -> SettingsScreen(
+                                        state = state,
+                                        onUpdateUserName = viewModel::setUserName,
+                                        onUpdateLanguage = viewModel::setLanguage,
+                                        onUpdateTheme = viewModel::setThemeMode,
+                                        onUpdateHabitPin = viewModel::setHabitPinCode,
+                                        onUpdateGoogleClientId = viewModel::setGoogleClientId,
+                                        onSignInGoogle = { viewModel.signInWithGoogle(context) },
+                                        onSignOutGoogle = viewModel::signOutGoogle,
+                                        onSyncNow = viewModel::syncNow,
+                                        onBuildJsonExport = viewModel::buildJsonExport,
+                                        onBuildCsvExport = viewModel::buildCsvExport,
+                                        onImportJson = viewModel::importJsonBackup
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
