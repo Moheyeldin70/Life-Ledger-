@@ -76,6 +76,14 @@ android {
           "https://maven-central.storage-download.googleapis.com/maven2"
         )
         it.systemProperty("robolectric.dependency.repo.id", "googleMavenMirror")
+        it.testLogging {
+          events("passed", "skipped", "failed")
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+          showExceptions = true
+          showCauses = true
+          showStackTraces = true
+          showStandardStreams = true
+        }
       }
     }
   }

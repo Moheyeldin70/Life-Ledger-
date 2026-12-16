@@ -48,6 +48,16 @@ jobs:
       - name: Run JVM Unit & Robolectric Tests
         run: ./gradlew :app:testDebugUnitTest
 
+      - name: Print Failed Test Details
+        if: failure()
+        run: |
+          for f in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            if grep -qE '<failure|<error' "$f"; then
+              echo "=== $f ==="
+              cat "$f"
+            fi
+          done
+
       - name: Assemble Debug APK
         run: ./gradlew :app:assembleDebug
 
