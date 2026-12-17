@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.R
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
@@ -153,8 +155,11 @@ class FirestoreSyncRepository(
                 "email" to email.trim().take(200),
                 "language" to settings.language.name,
                 "themeMode" to settings.themeMode.name,
-                "yenToEgpRate" to settings.yenToEgpRate.coerceIn(0.0001, 1000.0),
+                "yenToEgpRate" to settings.yenToEgpRate.coerceIn(0.0001, 10000.0),
                 "targetWeightKg" to settings.targetWeightKg.coerceIn(20.0, 400.0),
+                "defaultCurrency" to settings.defaultCurrency.trim().ifBlank { "EGP" }.take(24),
+                "customHabitTypesJson" to settings.customHabitTypesJson.take(4000),
+                "hiddenBuiltinTrackersJson" to settings.hiddenBuiltinTrackersJson.take(2000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             try {
@@ -220,6 +225,8 @@ class FirestoreSyncRepository(
     fun observeRevisionBlocks(userId: String) = observeCollection(userId, "revisionBlocks", RevisionBlockDoc::class.java) { it.toEntity() }
     fun observeHabitLogs(userId: String) = observeCollection(userId, "habitLogs", HabitLogDoc::class.java) { it.toEntity() }
     fun observeMediaItems(userId: String) = observeCollection(userId, "mediaItems", MediaItemDoc::class.java) { it.toEntity() }
+    fun observeCustomTrackerTables(userId: String) = observeCollection(userId, "customTrackerTables", CustomTrackerTableDoc::class.java) { it.toEntity() }
+    fun observeCustomTrackerRows(userId: String) = observeCollection(userId, "customTrackerRows", CustomTrackerRowDoc::class.java) { it.toEntity() }
 
     private suspend fun upsertDoc(
         userId: String,
@@ -289,8 +296,8 @@ class FirestoreSyncRepository(
     suspend fun deleteJapanExpense(userId: String, id: String) = deleteDoc(userId, "japanExpenses", id)
 
     suspend fun upsertCashflowEntry(userId: String, item: CashflowEntry): Result<Unit> {
-        if (item.partyOrItem.isBlank() || item.amount <= 0.0) {
-            return Result.failure(IllegalArgumentException("Item and positive amount required"))
+        if (item.partyOrItem.isBlank() || item.amount < 0.0) {
+            return Result.failure(IllegalArgumentException("Item and non-negative amount required"))
         }
         return upsertDoc(userId, "cashflowEntries", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
     }
@@ -307,14 +314,16 @@ class FirestoreSyncRepository(
     suspend fun deleteFitnessRecord(userId: String, id: String) = deleteDoc(userId, "fitnessRecords", id)
 
     suspend fun upsertTutoringSession(userId: String, item: TutoringSession): Result<Unit> {
-        if (item.studentName.isBlank()) return Result.failure(IllegalArgumentException("Student name cannot be blank"))
+        if (!item.isFreeBlock && item.studentName.isBlank() && item.subject.isBlank()) {
+            return Result.failure(IllegalArgumentException("Session label cannot be blank"))
+        }
         return upsertDoc(userId, "tutoringSessions", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
     }
     suspend fun deleteTutoringSession(userId: String, id: String) = deleteDoc(userId, "tutoringSessions", id)
 
     suspend fun upsertRevisionBlock(userId: String, item: RevisionBlock): Result<Unit> {
-        if (item.subject.isBlank() || item.topic.isBlank()) {
-            return Result.failure(IllegalArgumentException("Subject and topic required"))
+        if (item.subject.isBlank() && item.topic.isBlank()) {
+            return Result.failure(IllegalArgumentException("Subject or topic required"))
         }
         return upsertDoc(userId, "revisionBlocks", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
     }
@@ -331,4 +340,16 @@ class FirestoreSyncRepository(
         return upsertDoc(userId, "mediaItems", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
     }
     suspend fun deleteMediaItem(userId: String, id: String) = deleteDoc(userId, "mediaItems", id)
+
+    suspend fun upsertCustomTrackerTable(userId: String, item: CustomTrackerTable): Result<Unit> {
+        if (item.title.isBlank()) return Result.failure(IllegalArgumentException("Table title required"))
+        return upsertDoc(userId, "customTrackerTables", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+    }
+    suspend fun deleteCustomTrackerTable(userId: String, id: String) = deleteDoc(userId, "customTrackerTables", id)
+
+    suspend fun upsertCustomTrackerRow(userId: String, item: CustomTrackerRow): Result<Unit> {
+        if (item.tableId.isBlank()) return Result.failure(IllegalArgumentException("Table ID required"))
+        return upsertDoc(userId, "customTrackerRows", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+    }
+    suspend fun deleteCustomTrackerRow(userId: String, id: String) = deleteDoc(userId, "customTrackerRows", id)
 }

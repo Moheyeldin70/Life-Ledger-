@@ -9,9 +9,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.LifeLedgerRepository
+import com.example.data.local.CustomColumnSpec
 import com.example.data.local.SeedDataProvider
+import com.example.data.local.TrackerTemplateSpec
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
 import com.example.data.model.HabitLog
@@ -48,6 +52,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 data class UndoableDelete(
     val message: String,
@@ -67,6 +72,8 @@ data class LifeLedgerUiState(
     val habitLogs: List<HabitLog> = emptyList(),
     val mediaItems: List<MediaItem> = emptyList(),
     val generatedReports: List<GeneratedReport> = emptyList(),
+    val customTrackerTables: List<CustomTrackerTable> = emptyList(),
+    val customTrackerRows: List<CustomTrackerRow> = emptyList(),
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
     val conflictingSessionIds: Set<String> = emptySet(),
@@ -100,21 +107,27 @@ class LifeLedgerViewModel(
 
     init {
         realtimeSyncJob = viewModelScope.launch {
-            repo.prepareSessionForUser(userEmail, userDisplayName)
-            val streams = listOf(
-                launchStream("profile") { repo.observeRemoteProfileAndApply() },
-                launchStream("todos") { repo.observeAndMergeTodos() },
-                launchStream("plannerBlocks") { repo.observeAndMergePlannerBlocks() },
-                launchStream("japanExpenses") { repo.observeAndMergeJapanExpenses() },
-                launchStream("cashflowEntries") { repo.observeAndMergeCashflow() },
-                launchStream("budgetRules") { repo.observeAndMergeBudgetRules() },
-                launchStream("fitnessRecords") { repo.observeAndMergeFitness() },
-                launchStream("tutoringSessions") { repo.observeAndMergeTutoring() },
-                launchStream("revisionBlocks") { repo.observeAndMergeRevision() },
-                launchStream("habitLogs") { repo.observeAndMergeHabits() },
-                launchStream("mediaItems") { repo.observeAndMergeMedia() }
-            )
-            streams.forEach { it.join() }
+            if (currentUserId.isNotBlank()) {
+                repo.prepareSessionForUser(userEmail, userDisplayName)
+                val streams = listOf(
+                    launchStream("profile") { repo.observeRemoteProfileAndApply() },
+                    launchStream("todos") { repo.observeAndMergeTodos() },
+                    launchStream("plannerBlocks") { repo.observeAndMergePlannerBlocks() },
+                    launchStream("japanExpenses") { repo.observeAndMergeJapanExpenses() },
+                    launchStream("cashflowEntries") { repo.observeAndMergeCashflow() },
+                    launchStream("budgetRules") { repo.observeAndMergeBudgetRules() },
+                    launchStream("fitnessRecords") { repo.observeAndMergeFitness() },
+                    launchStream("tutoringSessions") { repo.observeAndMergeTutoring() },
+                    launchStream("revisionBlocks") { repo.observeAndMergeRevision() },
+                    launchStream("habitLogs") { repo.observeAndMergeHabits() },
+                    launchStream("mediaItems") { repo.observeAndMergeMedia() },
+                    launchStream("customTrackerTables") { repo.observeAndMergeCustomTrackerTables() },
+                    launchStream("customTrackerRows") { repo.observeAndMergeCustomTrackerRows() }
+                )
+                streams.forEach { it.join() }
+            } else {
+                repo.settingsRepo.updateSyncState(0L, "OFFLINE")
+            }
         }
     }
 
@@ -180,7 +193,14 @@ class LifeLedgerViewModel(
         CoreGroupC(media, reports, syncing, pdfBusy, syncErr)
     }
 
-    val uiState: StateFlow<LifeLedgerUiState> = combine(coreA, coreB, coreC) { a, b, c ->
+    private val coreD = combine(
+        repo.customTrackerTables,
+        repo.customTrackerRows
+    ) { tables, rows ->
+        CoreGroupD(tables, rows)
+    }
+
+    val uiState: StateFlow<LifeLedgerUiState> = combine(coreA, coreB, coreC, coreD) { a, b, c, d ->
         val (curStreak, bestStreak) = calculateStreaks(b.habits)
         val conflicts = detectTutoringConflicts(b.tutoring)
         LifeLedgerUiState(
@@ -196,6 +216,8 @@ class LifeLedgerViewModel(
             habitLogs = b.habits,
             mediaItems = c.media,
             generatedReports = c.reports,
+            customTrackerTables = d.tables,
+            customTrackerRows = d.rows,
             currentStreak = curStreak,
             bestStreak = bestStreak,
             conflictingSessionIds = conflicts,
@@ -231,6 +253,11 @@ class LifeLedgerViewModel(
         val syncing: Boolean,
         val pdfBusy: Boolean,
         val syncError: String?
+    )
+
+    private data class CoreGroupD(
+        val tables: List<CustomTrackerTable>,
+        val rows: List<CustomTrackerRow>
     )
 
     fun todayDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -270,6 +297,55 @@ class LifeLedgerViewModel(
 
     fun setTargetWeightKg(weight: Double) = viewModelScope.launch {
         repo.settingsRepo.setTargetWeightKg(weight)
+        syncCurrentProfile()
+    }
+
+    fun setDefaultCurrency(currency: String) = viewModelScope.launch {
+        repo.settingsRepo.setDefaultCurrency(currency)
+        syncCurrentProfile()
+    }
+
+    fun addCustomHabitType(type: String) = viewModelScope.launch {
+        val clean = type.trim()
+        if (clean.isBlank()) return@launch
+        val current = repo.settingsRepo.settings.first().customHabitTypes().toMutableList()
+        if (current.none { it.equals(clean, ignoreCase = true) }) {
+            current.add(clean)
+            repo.settingsRepo.setCustomHabitTypes(current)
+            syncCurrentProfile()
+        }
+    }
+
+    fun renameCustomHabitType(oldType: String, newType: String) = viewModelScope.launch {
+        val cleanNew = newType.trim()
+        if (cleanNew.isBlank()) return@launch
+        val updated = repo.settingsRepo.settings.first().customHabitTypes().map {
+            if (it == oldType) cleanNew else it
+        }
+        repo.settingsRepo.setCustomHabitTypes(updated)
+        syncCurrentProfile()
+    }
+
+    fun deleteCustomHabitType(type: String) = viewModelScope.launch {
+        val current = repo.settingsRepo.settings.first().customHabitTypes().filterNot { it == type }
+        repo.settingsRepo.setCustomHabitTypes(current)
+        syncCurrentProfile()
+    }
+
+    fun hideBuiltinTracker(trackerId: String, label: String) = viewModelScope.launch {
+        val current = repo.settingsRepo.settings.first().hiddenBuiltinTrackers().toMutableSet()
+        val previous = current.toList()
+        current.add(trackerId)
+        repo.settingsRepo.setHiddenBuiltinTrackers(current.toList())
+        syncCurrentProfile()
+        _undoEvent.tryEmit(UndoableDelete(label) {
+            repo.settingsRepo.setHiddenBuiltinTrackers(previous)
+            syncCurrentProfile()
+        })
+    }
+
+    fun restoreHiddenBuiltinTrackers() = viewModelScope.launch {
+        repo.settingsRepo.setHiddenBuiltinTrackers(emptyList())
         syncCurrentProfile()
     }
 
@@ -314,6 +390,14 @@ class LifeLedgerViewModel(
         _undoEvent.tryEmit(UndoableDelete(item.productName) { repo.upsertJapanExpense(item) })
     }
 
+    fun loadJapanChecklistTemplate() = viewModelScope.launch {
+        val s = uiState.value.settings
+        SeedDataProvider.createJapanPackingTemplateRows(
+            secondaryCurrency = s.defaultCurrency,
+            rate = s.yenToEgpRate
+        ).forEach { repo.upsertJapanExpense(it) }
+    }
+
     // --- Budget & Cashflow ---
     fun upsertCashflowEntry(item: CashflowEntry) = viewModelScope.launch {
         repo.upsertCashflowEntry(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
@@ -334,7 +418,8 @@ class LifeLedgerViewModel(
     }
 
     fun applyStarterBudgetSplit() = viewModelScope.launch {
-        SeedDataProvider.createStarterBudgetSplitRules().forEach { rule ->
+        val cur = uiState.value.settings.defaultCurrency
+        SeedDataProvider.createStarterBudgetSplitRules(cur).forEach { rule ->
             repo.upsertBudgetRule(rule)
         }
     }
@@ -356,7 +441,12 @@ class LifeLedgerViewModel(
 
     fun deleteTutoringSession(item: TutoringSession) = viewModelScope.launch {
         repo.deleteTutoringSession(item.id)
-        _undoEvent.tryEmit(UndoableDelete(item.studentName) { repo.upsertTutoringSession(item) })
+        _undoEvent.tryEmit(UndoableDelete(item.studentName.ifBlank { item.startTime }) { repo.upsertTutoringSession(item) })
+    }
+
+    fun loadWeeklyTutoringTemplate() = viewModelScope.launch {
+        val cur = uiState.value.settings.defaultCurrency
+        SeedDataProvider.createWeeklyTutoringTemplate(cur).forEach { repo.upsertTutoringSession(it) }
     }
 
     // --- Revision ---
@@ -374,6 +464,10 @@ class LifeLedgerViewModel(
         _undoEvent.tryEmit(UndoableDelete(item.topic) { repo.upsertRevisionBlock(item) })
     }
 
+    fun loadRevisionCramTemplate() = viewModelScope.launch {
+        SeedDataProvider.createRevisionCramTemplate(todayDate()).forEach { repo.upsertRevisionBlock(it) }
+    }
+
     // --- Habit Logs ---
     fun markCleanToday(note: String = "") = viewModelScope.launch {
         repo.upsertHabitLog(HabitLog(date = todayDate(), status = "CLEAN", reflectionNote = note))
@@ -381,9 +475,24 @@ class LifeLedgerViewModel(
             .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
 
-    fun logHabitEntry(date: String, status: String, note: String) = viewModelScope.launch {
-        repo.upsertHabitLog(HabitLog(date = date, status = status, reflectionNote = note))
-            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    fun logHabitEntry(
+        date: String,
+        status: String,
+        timeStr: String = "",
+        habitType: String = "",
+        sourceOrWebsite: String = "",
+        note: String = ""
+    ) = viewModelScope.launch {
+        repo.upsertHabitLog(
+            HabitLog(
+                date = date.trim(),
+                status = status,
+                timeStr = timeStr.trim(),
+                habitType = habitType.trim(),
+                sourceOrWebsite = sourceOrWebsite.trim(),
+                reflectionNote = note.trim()
+            )
+        ).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
     }
 
     fun deleteHabitLog(log: HabitLog) = viewModelScope.launch {
@@ -397,14 +506,233 @@ class LifeLedgerViewModel(
     }
 
     fun incrementMediaEpisode(item: MediaItem, delta: Int) = viewModelScope.launch {
-        val next = (item.completedEpisodes + delta).coerceIn(0, item.totalEpisodes.coerceAtLeast(1))
-        val nextStatus = if (next >= item.totalEpisodes && item.totalEpisodes > 0) "COMPLETED" else if (next > 0) "WATCHING" else item.status
+        val maxEp = maxOf(item.totalEpisodes, item.completedEpisodes + delta, 0)
+        val next = (item.completedEpisodes + delta).coerceIn(0, maxEp.coerceAtLeast(0))
+        val nextStatus = if (item.totalEpisodes > 0 && next >= item.totalEpisodes) "COMPLETED"
+        else if (next > 0) "WATCHING" else item.status
         repo.upsertMediaItem(item.copy(completedEpisodes = next, status = nextStatus))
     }
 
     fun deleteMediaItem(item: MediaItem) = viewModelScope.launch {
         repo.deleteMediaItem(item.id)
         _undoEvent.tryEmit(UndoableDelete(item.title) { repo.upsertMediaItem(item) })
+    }
+
+    // --- Custom Trackers & Templates ---
+    fun upsertCustomTrackerTable(table: CustomTrackerTable) = viewModelScope.launch {
+        repo.upsertCustomTrackerTable(table)
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun createCustomTrackerTable(
+        title: String,
+        description: String,
+        viewMode: String,
+        columns: List<CustomColumnSpec>,
+        accentColorHex: Long = 0xFF164E63L
+    ) {
+        val table = CustomTrackerTable(
+            id = UUID.randomUUID().toString(),
+            title = title.trim(),
+            description = description.trim(),
+            templateKey = "CUSTOM",
+            viewMode = viewMode,
+            columnsJson = SeedDataProvider.encodeColumnsJson(columns),
+            accentColorHex = accentColorHex,
+            sortOrder = uiState.value.customTrackerTables.size
+        )
+        upsertCustomTrackerTable(table)
+    }
+
+    fun instantiateCustomTemplate(spec: TrackerTemplateSpec, customTitle: String = "") {
+        val lang = uiState.value.settings.language
+        val (table, rows) = SeedDataProvider.instantiateTemplate(
+            spec = spec,
+            lang = lang,
+            sortOrder = uiState.value.customTrackerTables.size
+        )
+        val finalTable = if (customTitle.isNotBlank()) table.copy(title = customTitle.trim()) else table
+        viewModelScope.launch {
+            repo.upsertCustomTrackerTable(finalTable)
+            rows.forEach { repo.upsertCustomTrackerRow(it) }
+        }
+    }
+
+    fun duplicateCustomTrackerTable(source: CustomTrackerTable) = viewModelScope.launch {
+        val newTableId = UUID.randomUUID().toString()
+        val copyTitle = "${source.title} (Copy)"
+        val copyTable = source.copy(
+            id = newTableId,
+            title = copyTitle,
+            sortOrder = uiState.value.customTrackerTables.size
+        )
+        repo.upsertCustomTrackerTable(copyTable)
+        val sourceRows = uiState.value.customTrackerRows.filter { it.tableId == source.id }
+        sourceRows.forEachIndexed { idx, row ->
+            repo.upsertCustomTrackerRow(
+                row.copy(id = UUID.randomUUID().toString(), tableId = newTableId, sortOrder = idx)
+            )
+        }
+        _toastEvent.tryEmit(copyTitle)
+    }
+
+    fun duplicateBuiltinTrackerAsCustom(builtinId: String, displayTitle: String) = viewModelScope.launch {
+        val s = uiState.value
+        val newTableId = UUID.randomUUID().toString()
+        val copyTitle = "$displayTitle (Copy)"
+        val cols: List<CustomColumnSpec>
+        val rowMaps: List<Map<String, String>>
+        var defaultView = "TABLE"
+        var accent = 0xFF164E63L
+
+        when (builtinId) {
+            "JAPAN" -> {
+                accent = 0xFF2563EBL
+                cols = listOf(
+                    CustomColumnSpec("day", "Day", "TEXT"),
+                    CustomColumnSpec("store", "Store", "TEXT"),
+                    CustomColumnSpec("product", "Product", "TEXT"),
+                    CustomColumnSpec("qty", "Qty", "NUMBER"),
+                    CustomColumnSpec("price", "Unit Price", "NUMBER"),
+                    CustomColumnSpec("scope", "Scope", "TEXT")
+                )
+                rowMaps = s.japanExpenses.map {
+                    mapOf("day" to it.dayLabel, "store" to it.storeName, "product" to it.productName, "qty" to it.quantity.toString(), "price" to it.unitPriceYen.toString(), "scope" to it.locationScope)
+                }
+            }
+            "BUDGET" -> {
+                accent = 0xFF059669L
+                cols = listOf(
+                    CustomColumnSpec("date", "Date", "DATE"),
+                    CustomColumnSpec("type", "Type", "TEXT"),
+                    CustomColumnSpec("item", "Source / Item", "TEXT"),
+                    CustomColumnSpec("category", "Category", "TEXT"),
+                    CustomColumnSpec("amount", "Amount", "NUMBER"),
+                    CustomColumnSpec("currency", "Currency", "TEXT")
+                )
+                rowMaps = s.cashflowEntries.map {
+                    mapOf("date" to it.date, "type" to it.type, "item" to it.partyOrItem, "category" to it.category, "amount" to it.amount.toString(), "currency" to it.currency)
+                }
+            }
+            "FITNESS" -> {
+                accent = 0xFFE11D48L
+                defaultView = "CHART"
+                cols = listOf(
+                    CustomColumnSpec("date", "Date", "DATE"),
+                    CustomColumnSpec("weight", "Weight (kg)", "NUMBER"),
+                    CustomColumnSpec("fat", "Fat (%)", "NUMBER"),
+                    CustomColumnSpec("muscle", "Muscle (%)", "NUMBER"),
+                    CustomColumnSpec("water", "Water (%)", "NUMBER"),
+                    CustomColumnSpec("bmr", "BMR", "NUMBER")
+                )
+                rowMaps = s.fitnessRecords.map {
+                    mapOf("date" to it.date, "weight" to it.weightKg.toString(), "fat" to it.bodyFatPercent.toString(), "muscle" to it.musclePercent.toString(), "water" to it.waterPercent.toString(), "bmr" to it.bmrKcal.toString())
+                }
+            }
+            "TUTORING" -> {
+                accent = 0xFF0284C7L
+                defaultView = "SCHEDULE"
+                cols = listOf(
+                    CustomColumnSpec("day", "Day", "TEXT"),
+                    CustomColumnSpec("time", "Time", "TEXT"),
+                    CustomColumnSpec("student", "Student", "TEXT"),
+                    CustomColumnSpec("subject", "Subject", "TEXT"),
+                    CustomColumnSpec("fee", "Fee", "NUMBER")
+                )
+                rowMaps = s.tutoringSessions.map { session ->
+                    val d = stringsFor(s.settings.language).dayNamesShort.getOrElse(session.dayOfWeek) { session.dayOfWeek.toString() }
+                    mapOf("day" to d, "time" to "${session.startTime}-${session.endTime}", "student" to session.studentName, "subject" to session.subject, "fee" to session.feeAmount.toString())
+                }
+            }
+            "REVISION" -> {
+                accent = 0xFF7C3AEDL
+                cols = listOf(
+                    CustomColumnSpec("day", "Day", "TEXT"),
+                    CustomColumnSpec("date", "Date", "DATE"),
+                    CustomColumnSpec("subject", "Subject", "TEXT"),
+                    CustomColumnSpec("topic", "Topic", "TEXT"),
+                    CustomColumnSpec("minutes", "Minutes", "NUMBER")
+                )
+                rowMaps = s.revisionBlocks.map {
+                    mapOf("day" to it.dayLabel, "date" to it.date, "subject" to it.subject, "topic" to it.topic, "minutes" to it.durationMinutes.toString())
+                }
+            }
+            "HABIT" -> {
+                accent = 0xFFD97706L
+                cols = listOf(
+                    CustomColumnSpec("date", "Date", "DATE"),
+                    CustomColumnSpec("time", "Time", "TEXT"),
+                    CustomColumnSpec("status", "Status", "TEXT"),
+                    CustomColumnSpec("type", "Type", "TEXT"),
+                    CustomColumnSpec("source", "Website / Source", "TEXT")
+                )
+                rowMaps = s.habitLogs.map {
+                    mapOf("date" to it.date, "time" to it.timeStr, "status" to it.status, "type" to it.habitType, "source" to it.sourceOrWebsite)
+                }
+            }
+            else -> {
+                accent = 0xFF0D9488L
+                defaultView = "GRID"
+                cols = listOf(
+                    CustomColumnSpec("title", "Title", "TEXT"),
+                    CustomColumnSpec("type", "Type", "TEXT"),
+                    CustomColumnSpec("status", "Status", "TEXT"),
+                    CustomColumnSpec("start", "Start Date", "DATE"),
+                    CustomColumnSpec("finish", "Finish Date", "DATE"),
+                    CustomColumnSpec("rating", "Rating", "NUMBER")
+                )
+                rowMaps = s.mediaItems.map {
+                    mapOf("title" to it.title, "type" to it.mediaType, "status" to it.status, "start" to it.startDate, "finish" to it.finishDate, "rating" to it.rating.toString())
+                }
+            }
+        }
+
+        val table = CustomTrackerTable(
+            id = newTableId,
+            title = copyTitle,
+            description = displayTitle,
+            templateKey = builtinId,
+            viewMode = defaultView,
+            columnsJson = SeedDataProvider.encodeColumnsJson(cols),
+            accentColorHex = accent,
+            sortOrder = s.customTrackerTables.size
+        )
+        repo.upsertCustomTrackerTable(table)
+        rowMaps.forEachIndexed { idx, map ->
+            val numeric = map.values.firstNotNullOfOrNull { it.toDoubleOrNull() } ?: 0.0
+            repo.upsertCustomTrackerRow(
+                CustomTrackerRow(
+                    id = UUID.randomUUID().toString(),
+                    tableId = newTableId,
+                    sortOrder = idx,
+                    dateOrGroup = map["date"] ?: map["day"] ?: "",
+                    cellsJson = SeedDataProvider.encodeCellsJson(map),
+                    numericValue = numeric
+                )
+            )
+        }
+        _toastEvent.tryEmit(copyTitle)
+    }
+
+    fun deleteCustomTrackerTable(table: CustomTrackerTable) = viewModelScope.launch {
+        val backupRows = uiState.value.customTrackerRows.filter { it.tableId == table.id }
+        repo.deleteCustomTrackerTableAndRows(table.id)
+        _undoEvent.tryEmit(UndoableDelete(table.title) {
+            repo.upsertCustomTrackerTable(table)
+            backupRows.forEach { repo.upsertCustomTrackerRow(it) }
+        })
+    }
+
+    fun upsertCustomTrackerRow(row: CustomTrackerRow) = viewModelScope.launch {
+        repo.upsertCustomTrackerRow(row)
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun deleteCustomTrackerRow(row: CustomTrackerRow) = viewModelScope.launch {
+        repo.deleteCustomTrackerRow(row.id)
+        _undoEvent.tryEmit(UndoableDelete(row.dateOrGroup.ifBlank { "Row" }) {
+            repo.upsertCustomTrackerRow(row)
+        })
     }
 
     // --- PDF Report Generation ---
@@ -415,7 +743,9 @@ class LifeLedgerViewModel(
             try {
                 val s = uiState.value
                 val resolvedName = s.settings.userName.ifBlank {
-                    s.settings.googleAccountName.ifBlank { s.settings.googleAccountEmail }
+                    s.settings.googleAccountName.ifBlank {
+                        s.settings.googleAccountEmail.ifBlank { stringsFor(s.settings.language).appTitle }
+                    }
                 }
                 val report = pdfGenerator.generate(
                     ReportInputSnapshot(
@@ -436,7 +766,11 @@ class LifeLedgerViewModel(
                         habitLogs = s.habitLogs,
                         mediaItems = s.mediaItems,
                         currentStreak = s.currentStreak,
-                        bestStreak = s.bestStreak
+                        bestStreak = s.bestStreak,
+                        defaultCurrency = s.settings.defaultCurrency,
+                        habitDiscreteMode = s.settings.habitDiscreteMode,
+                        customTrackerTables = s.customTrackerTables,
+                        customTrackerRows = s.customTrackerRows
                     )
                 )
                 repo.upsertReport(report)
@@ -457,6 +791,10 @@ class LifeLedgerViewModel(
 
     // --- Cloud Sync & JSON/CSV Backup ---
     fun syncNow() = viewModelScope.launch {
+        if (currentUserId.isBlank()) {
+            _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).offlineModeLabel)
+            return@launch
+        }
         isSyncing.value = true
         try {
             repo.settingsRepo.updateSyncState(uiState.value.settings.lastSyncTimestamp, "SYNCING")
@@ -480,7 +818,7 @@ class LifeLedgerViewModel(
         val res = repo.syncManager.importAndMergeJson(jsonText)
         res.onSuccess { stats ->
             _toastEvent.tryEmit("Merged ${stats.insertedOrUpdated} records (${stats.keptNewerLocal} newer local kept)")
-            syncNow()
+            if (currentUserId.isNotBlank()) syncNow()
         }.onFailure { err ->
             _toastEvent.tryEmit("Invalid JSON backup: ${err.message}")
         }

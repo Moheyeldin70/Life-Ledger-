@@ -2,10 +2,15 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,14 +18,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +57,122 @@ import androidx.compose.ui.unit.dp
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
+
+enum class TrackerViewMode(val key: String) {
+    CARDS("CARDS"),
+    TABLE("TABLE"),
+    GRID("GRID"),
+    SCHEDULE("SCHEDULE"),
+    CHART("CHART");
+
+    companion object {
+        fun fromKey(key: String?): TrackerViewMode =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: CARDS
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TrackerViewSwitcher(
+    selectedMode: TrackerViewMode,
+    availableModes: List<TrackerViewMode> = TrackerViewMode.entries,
+    onSelectMode: (TrackerViewMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        availableModes.forEach { mode ->
+            val (label, icon) = when (mode) {
+                TrackerViewMode.CARDS -> strings.viewCards to Icons.Filled.ViewAgenda
+                TrackerViewMode.TABLE -> strings.viewTable to Icons.Filled.TableChart
+                TrackerViewMode.GRID -> strings.viewGrid to Icons.Filled.GridView
+                TrackerViewMode.SCHEDULE -> strings.viewSchedule to Icons.Filled.CalendarMonth
+                TrackerViewMode.CHART -> strings.viewChart to Icons.Filled.BarChart
+            }
+            FilterChip(
+                selected = selectedMode == mode,
+                onClick = { onSelectMode(mode) },
+                leadingIcon = {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                label = { Text(label) },
+                modifier = Modifier.testTag("view_mode_${mode.key.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
+fun SpreadsheetTableCard(
+    headers: List<String>,
+    rows: List<List<String>>,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onRowClick: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    SectionCard(modifier = modifier) {
+        Column(modifier = Modifier.horizontalScroll(scrollState)) {
+            Row(
+                modifier = Modifier
+                    .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                headers.forEach { header ->
+                    Text(
+                        text = header,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .width(128.dp)
+                            .padding(horizontal = 6.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            rows.forEachIndexed { rowIdx, row ->
+                Row(
+                    modifier = Modifier
+                        .then(
+                            if (onRowClick != null) {
+                                Modifier.clickable { onRowClick(rowIdx) }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .background(
+                            if (rowIdx % 2 == 1) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                            else Color.Transparent
+                        )
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    headers.indices.forEach { colIdx ->
+                        Text(
+                            text = row.getOrElse(colIdx) { "" }.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .width(128.dp)
+                                .padding(horizontal = 6.dp)
+                        )
+                    }
+                }
+                if (rowIdx < rows.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun SectionCard(

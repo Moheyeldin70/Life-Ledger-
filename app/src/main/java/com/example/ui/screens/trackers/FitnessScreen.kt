@@ -48,6 +48,9 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.components.TrendSparkChart
 import com.example.ui.theme.CoralAccent
 import com.example.ui.theme.CrimsonError
@@ -68,6 +71,7 @@ fun FitnessScreen(
     onUpdateTargetWeight: (Double) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var editingRecord by remember { mutableStateOf<FitnessRecord?>(null) }
     var showDialog by remember { mutableStateOf(openAddMetricInitially) }
     if (openAddMetricInitially) onConsumedInitialDialog()
@@ -114,7 +118,7 @@ fun FitnessScreen(
                                 )
                                 if (weightDelta != null) {
                                     Text(
-                                        text = String.format(Locale.US, "%+.1f kg vs prev", weightDelta),
+                                        text = String.format(Locale.US, "%+.1f kg", weightDelta),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (weightDelta <= 0) EmeraldSuccess else WarmAmberSecondary
                                     )
@@ -122,7 +126,9 @@ fun FitnessScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("${strings.bmiLabel}: ${String.format(Locale.US, "%.1f", latest.bmi)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(latest.bodyType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (latest.bodyType.isNotBlank()) {
+                                    Text(latest.bodyType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 Text("${strings.bmrLabel}: ${latest.bmrKcal} kcal", style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -161,24 +167,63 @@ fun FitnessScreen(
                         }
                     }
                 }
+            }
 
+            item {
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.CHART),
+                    onSelectMode = { viewMode = it }
+                )
+            }
+
+            if (state.fitnessRecords.isEmpty()) {
+                item { EmptyStateCard(strings.emptyStateMessage) }
+            } else if (viewMode == TrackerViewMode.CHART) {
+                item {
+                    SectionCard {
+                        Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        if (sortedAsc.size >= 2) {
+                            TrendSparkChart(values = sortedAsc.map { it.weightKg }, lineColor = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(8.dp))
+                            Text("${strings.bodyFatLabel} % Trend", style = MaterialTheme.typography.titleSmall, color = CoralAccent)
+                            TrendSparkChart(values = sortedAsc.map { it.bodyFatPercent }, lineColor = CoralAccent)
+                        } else {
+                            Text(strings.emptyStateMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf("Date", "Weight", "BMI", strings.bodyFatLabel, strings.muscleLabel, strings.waterLabel, strings.bmrLabel),
+                        rows = state.fitnessRecords.map { rec ->
+                            listOf(
+                                rec.date,
+                                "${rec.weightKg} kg",
+                                String.format(Locale.US, "%.1f", rec.bmi),
+                                "${rec.bodyFatPercent}%",
+                                "${rec.musclePercent}%",
+                                "${rec.waterPercent}%",
+                                "${rec.bmrKcal}"
+                            )
+                        },
+                        onRowClick = { idx ->
+                            state.fitnessRecords.getOrNull(idx)?.let { editingRecord = it; showDialog = true }
+                        }
+                    )
+                }
+            } else {
                 if (sortedAsc.size >= 2) {
                     item {
                         SectionCard {
                             Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(6.dp))
                             TrendSparkChart(values = sortedAsc.map { it.weightKg }, lineColor = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(6.dp))
-                            Text("${strings.bodyFatLabel} % Trend", style = MaterialTheme.typography.titleSmall, color = CoralAccent)
-                            TrendSparkChart(values = sortedAsc.map { it.bodyFatPercent }, lineColor = CoralAccent)
                         }
                     }
                 }
-            }
-
-            if (state.fitnessRecords.isEmpty()) {
-                item { EmptyStateCard(strings.emptyStateMessage) }
-            } else {
                 items(state.fitnessRecords, key = { it.id }) { rec ->
                     SectionCard {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -207,8 +252,7 @@ fun FitnessScreen(
 
     if (showDialog) {
         FitnessEditorDialog(
-            initial = editingRecord ?: latest,
-            isNew = editingRecord == null,
+            initial = editingRecord,
             onDismiss = { showDialog = false },
             onSave = { onUpsert(it); showDialog = false }
         )
@@ -240,26 +284,26 @@ private fun MetricPill(label: String, value: String, range: String, inNormal: Bo
 @Composable
 private fun FitnessEditorDialog(
     initial: FitnessRecord?,
-    isNew: Boolean,
     onDismiss: () -> Unit,
     onSave: (FitnessRecord) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    var date by remember { mutableStateOf(if (isNew) today else initial?.date ?: today) }
-    var height by remember { mutableStateOf((initial?.heightCm ?: 176.0).toString()) }
-    var weight by remember { mutableStateOf((initial?.weightKg ?: 75.0).toString()) }
-    var bodyType by remember { mutableStateOf(initial?.bodyType ?: "Athletic") }
-    var fat by remember { mutableStateOf((initial?.bodyFatPercent ?: 18.0).toString()) }
-    var water by remember { mutableStateOf((initial?.waterPercent ?: 58.0).toString()) }
-    var muscle by remember { mutableStateOf((initial?.musclePercent ?: 41.0).toString()) }
-    var bone by remember { mutableStateOf((initial?.boneDensityKg ?: 3.1).toString()) }
-    var visceral by remember { mutableStateOf((initial?.visceralFat ?: 6.0).toString()) }
-    var bmr by remember { mutableStateOf((initial?.bmrKcal ?: 1760).toString()) }
+    var date by remember { mutableStateOf(initial?.date ?: today) }
+    var height by remember { mutableStateOf(if (initial != null && initial.heightCm > 0) initial.heightCm.toString() else "") }
+    var weight by remember { mutableStateOf(if (initial != null && initial.weightKg > 0) initial.weightKg.toString() else "") }
+    var bodyType by remember { mutableStateOf(initial?.bodyType ?: "") }
+    var fat by remember { mutableStateOf(if (initial != null && initial.bodyFatPercent > 0) initial.bodyFatPercent.toString() else "") }
+    var water by remember { mutableStateOf(if (initial != null && initial.waterPercent > 0) initial.waterPercent.toString() else "") }
+    var muscle by remember { mutableStateOf(if (initial != null && initial.musclePercent > 0) initial.musclePercent.toString() else "") }
+    var bone by remember { mutableStateOf(if (initial != null && initial.boneDensityKg > 0) initial.boneDensityKg.toString() else "") }
+    var visceral by remember { mutableStateOf(if (initial != null && initial.visceralFat > 0) initial.visceralFat.toString() else "") }
+    var bmr by remember { mutableStateOf(if (initial != null && initial.bmrKcal > 0) initial.bmrKcal.toString() else "") }
+    var notes by remember { mutableStateOf(initial?.notes ?: "") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) strings.logMetric else strings.editButton) },
+        title = { Text(if (initial == null) strings.logMetric else strings.editButton) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -280,26 +324,31 @@ private fun FitnessEditorDialog(
                     OutlinedTextField(value = bmr, onValueChange = { bmr = it }, label = { Text("BMR kcal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = bodyType, onValueChange = { bodyType = it }, label = { Text("Body Type") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val base = if (isNew || initial == null) FitnessRecord(date = date, weightKg = 75.0) else initial
-                onSave(
-                    base.copy(
-                        date = date.trim(),
-                        heightCm = height.toDoubleOrNull() ?: 176.0,
-                        weightKg = weight.toDoubleOrNull() ?: 75.0,
-                        bodyType = bodyType.trim(),
-                        bodyFatPercent = fat.toDoubleOrNull() ?: 18.0,
-                        waterPercent = water.toDoubleOrNull() ?: 58.0,
-                        musclePercent = muscle.toDoubleOrNull() ?: 41.0,
-                        boneDensityKg = bone.toDoubleOrNull() ?: 3.1,
-                        visceralFat = visceral.toDoubleOrNull() ?: 6.0,
-                        bmrKcal = bmr.toIntOrNull() ?: 1760
+            TextButton(
+                enabled = weight.toDoubleOrNull()?.let { it > 0.0 } == true,
+                onClick = {
+                    val base = initial ?: FitnessRecord(date = date, weightKg = 0.0)
+                    onSave(
+                        base.copy(
+                            date = date.trim(),
+                            heightCm = height.toDoubleOrNull() ?: 0.0,
+                            weightKg = weight.toDoubleOrNull() ?: 0.0,
+                            bodyType = bodyType.trim(),
+                            bodyFatPercent = fat.toDoubleOrNull() ?: 0.0,
+                            waterPercent = water.toDoubleOrNull() ?: 0.0,
+                            musclePercent = muscle.toDoubleOrNull() ?: 0.0,
+                            boneDensityKg = bone.toDoubleOrNull() ?: 0.0,
+                            visceralFat = visceral.toDoubleOrNull() ?: 0.0,
+                            bmrKcal = bmr.toIntOrNull() ?: 0,
+                            notes = notes.trim()
+                        )
                     )
-                )
-            }) { Text(strings.saveButton) }
+                }
+            ) { Text(strings.saveButton) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancelButton) } }
     )

@@ -128,7 +128,7 @@ fun ReportsScreen(
                 Text(strings.reportsHeader, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${strings.userNameLabel}: ${state.settings.userName}",
+                    text = "${strings.userNameLabel}: ${state.settings.userName.ifBlank { state.settings.googleAccountName.ifBlank { strings.appTitle } }}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -170,9 +170,9 @@ fun ReportsScreen(
                 OutlinedTextField(
                     value = refDate,
                     onValueChange = { refDate = it },
-                    label = { Text("Reference Date (YYYY-MM-DD)") },
+                    label = { Text("${strings.dayLabel} (YYYY-MM-DD)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("report_ref_date_input")
                 )
 
                 Spacer(Modifier.height(12.dp))
@@ -231,22 +231,34 @@ fun ReportsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { previewingReport = report }) {
+                        OutlinedButton(
+                            onClick = { previewingReport = report },
+                            modifier = Modifier.testTag("preview_report_button_${report.id}")
+                        ) {
                             Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(strings.previewButton)
                         }
-                        IconButton(onClick = {
-                            reportToSave = report
-                            savePdfLauncher.launch("${report.reportCode}.pdf")
-                        }) {
-                            Icon(Icons.Filled.Download, contentDescription = "Save PDF")
+                        IconButton(
+                            onClick = {
+                                reportToSave = report
+                                savePdfLauncher.launch("${report.reportCode}.pdf")
+                            },
+                            modifier = Modifier.testTag("save_report_button_${report.id}")
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = strings.shareButton)
                         }
-                        IconButton(onClick = { sharePdf(report) }) {
+                        IconButton(
+                            onClick = { sharePdf(report) },
+                            modifier = Modifier.testTag("share_report_button_${report.id}")
+                        ) {
                             Icon(Icons.Filled.Share, contentDescription = strings.shareButton)
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { pendingDelete = report }) {
+                        IconButton(
+                            onClick = { pendingDelete = report },
+                            modifier = Modifier.testTag("delete_report_button_${report.id}")
+                        ) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
                         }
                     }
@@ -289,12 +301,14 @@ private fun PdfPreviewDialog(
         var renderer: PdfRenderer? = null
         if (file.exists()) {
             runCatching {
-                fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                renderer = PdfRenderer(fd!!)
-                pageCount = renderer!!.pageCount
+                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                fd = pfd
+                val pdfRenderer = PdfRenderer(pfd)
+                renderer = pdfRenderer
+                pageCount = pdfRenderer.pageCount
                 val idx = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                 if (pageCount > 0) {
-                    renderer!!.openPage(idx).use { page ->
+                    pdfRenderer.openPage(idx).use { page ->
                         val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(android.graphics.Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

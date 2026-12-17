@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,9 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import java.text.SimpleDateFormat
@@ -62,10 +67,14 @@ fun RevisionScreen(
     state: LifeLedgerUiState,
     onUpsert: (RevisionBlock) -> Unit,
     onToggle: (RevisionBlock) -> Unit,
-    onDelete: (RevisionBlock) -> Unit
+    onDelete: (RevisionBlock) -> Unit,
+    onLoadTemplate: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
-    val subjects = listOf("Mathematics", "Calculus", "Physics", "Chemistry", "Arabic", "Islamic", "History", "English")
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
+    val userSubjects = remember(state.revisionBlocks) {
+        state.revisionBlocks.map { it.subject.trim() }.filter { it.isNotBlank() }.distinct()
+    }
     var selectedSubject by remember { mutableStateOf("ALL") }
     var editingBlock by remember { mutableStateOf<RevisionBlock?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -73,7 +82,9 @@ fun RevisionScreen(
 
     val doneCount = state.revisionBlocks.count { it.isCompleted }
     val totalCount = state.revisionBlocks.size.coerceAtLeast(1)
-    val filtered = state.revisionBlocks.filter { selectedSubject == "ALL" || it.subject.equals(selectedSubject, ignoreCase = true) }
+    val filtered = state.revisionBlocks.filter {
+        selectedSubject == "ALL" || it.subject.equals(selectedSubject, ignoreCase = true)
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -107,16 +118,87 @@ fun RevisionScreen(
             }
 
             item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = selectedSubject == "ALL", onClick = { selectedSubject = "ALL" }, label = { Text(strings.allFilter) })
-                    subjects.forEach { subj ->
-                        FilterChip(selected = selectedSubject == subj, onClick = { selectedSubject = subj }, label = { Text(subj) })
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.SCHEDULE),
+                    onSelectMode = { viewMode = it }
+                )
+            }
+
+            if (userSubjects.isNotEmpty()) {
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = selectedSubject == "ALL", onClick = { selectedSubject = "ALL" }, label = { Text(strings.allFilter) })
+                        userSubjects.forEach { subj ->
+                            FilterChip(selected = selectedSubject == subj, onClick = { selectedSubject = subj }, label = { Text(subj) })
+                        }
                     }
                 }
             }
 
             if (filtered.isEmpty()) {
                 item { EmptyStateCard(strings.emptyStateMessage) }
+                if (state.revisionBlocks.isEmpty()) {
+                    item {
+                        OutlinedButton(
+                            onClick = onLoadTemplate,
+                            modifier = Modifier.fillMaxWidth().testTag("load_revision_template_button")
+                        ) {
+                            Text(strings.loadTemplateButton)
+                        }
+                    }
+                }
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf(strings.dayLabel, "Date", "Subject", "Topic", "Min", "Status"),
+                        rows = filtered.map { b ->
+                            listOf(
+                                b.dayLabel,
+                                b.date,
+                                b.subject,
+                                b.topic,
+                                "${b.durationMinutes}",
+                                if (b.isCompleted) "Done" else "Open"
+                            )
+                        },
+                        onRowClick = { idx ->
+                            filtered.getOrNull(idx)?.let { editingBlock = it; showDialog = true }
+                        }
+                    )
+                }
+            } else if (viewMode == TrackerViewMode.SCHEDULE) {
+                val grouped = filtered.groupBy { listOf(it.dayLabel, it.date).filter { p -> p.isNotBlank() }.joinToString(" • ").ifBlank { "-" } }
+                items(grouped.keys.toList(), key = { it }) { groupKey ->
+                    val list = grouped[groupKey].orEmpty()
+                    SectionCard {
+                        Text(groupKey, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(6.dp))
+                        list.forEach { block ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { onToggle(block) }) {
+                                    Icon(
+                                        imageVector = if (block.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                        contentDescription = block.topic,
+                                        tint = if (block.isCompleted) EmeraldSuccess else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(listOf(block.subject, block.topic).filter { it.isNotBlank() }.joinToString(": "), style = MaterialTheme.typography.bodyMedium)
+                                    if (block.durationMinutes > 0) {
+                                        Text("${block.durationMinutes} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                IconButton(onClick = { editingBlock = block; showDialog = true }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 items(filtered, key = { it.id }) { block ->
                     SectionCard {
@@ -130,16 +212,22 @@ fun RevisionScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${block.subject}: ${block.topic}",
+                                    text = listOf(block.subject, block.topic).filter { it.isNotBlank() }.joinToString(": "),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         textDecoration = if (block.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                                     )
                                 )
-                                Text(
-                                    text = "${block.dayLabel} (${block.date}) • ${block.durationMinutes} min",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                val meta = listOfNotNull(
+                                    listOf(block.dayLabel, block.date).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
+                                    block.durationMinutes.takeIf { it > 0 }?.let { "$it min" }
+                                ).joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (block.notes.isNotBlank()) Text(block.notes, style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { editingBlock = block; showDialog = true }) {
@@ -159,7 +247,7 @@ fun RevisionScreen(
     if (showDialog) {
         RevisionDialog(
             initial = editingBlock,
-            subjects = subjects,
+            existingSubjects = userSubjects,
             onDismiss = { showDialog = false },
             onSave = { onUpsert(it); showDialog = false }
         )
@@ -167,7 +255,7 @@ fun RevisionScreen(
 
     pendingDelete?.let { target ->
         ConfirmDeleteDialog(
-            itemName = target.topic,
+            itemName = target.topic.ifBlank { target.subject },
             onConfirm = { onDelete(target); pendingDelete = null },
             onDismiss = { pendingDelete = null }
         )
@@ -178,17 +266,17 @@ fun RevisionScreen(
 @Composable
 private fun RevisionDialog(
     initial: RevisionBlock?,
-    subjects: List<String>,
+    existingSubjects: List<String>,
     onDismiss: () -> Unit,
     onSave: (RevisionBlock) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var date by remember { mutableStateOf(initial?.date ?: today) }
-    var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "Day 1") }
-    var subject by remember { mutableStateOf(initial?.subject ?: "Mathematics") }
+    var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "") }
+    var subject by remember { mutableStateOf(initial?.subject ?: "") }
     var topic by remember { mutableStateOf(initial?.topic ?: "") }
-    var minutes by remember { mutableStateOf((initial?.durationMinutes ?: 90).toString()) }
+    var minutes by remember { mutableStateOf(if (initial != null && initial.durationMinutes > 0) initial.durationMinutes.toString() else "") }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
 
     AlertDialog(
@@ -197,12 +285,21 @@ private fun RevisionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text("Day") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.weight(1.4f))
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    subjects.forEach { s ->
-                        FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text(strings.customSubjectHint) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("revision_subject_input")
+                )
+                if (existingSubjects.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        existingSubjects.forEach { s ->
+                            FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
+                        }
                     }
                 }
                 OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Topic / Chapters") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -212,10 +309,19 @@ private fun RevisionDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = topic.isNotBlank(),
+                enabled = topic.isNotBlank() || subject.isNotBlank(),
                 onClick = {
                     val base = initial ?: RevisionBlock(date = date, dayLabel = dayLabel, subject = subject, topic = topic)
-                    onSave(base.copy(date = date.trim(), dayLabel = dayLabel.trim(), subject = subject, topic = topic.trim(), durationMinutes = minutes.toIntOrNull() ?: 90, notes = notes.trim()))
+                    onSave(
+                        base.copy(
+                            date = date.trim(),
+                            dayLabel = dayLabel.trim(),
+                            subject = subject.trim(),
+                            topic = topic.trim(),
+                            durationMinutes = minutes.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            notes = notes.trim()
+                        )
+                    )
                 }
             ) { Text(strings.saveButton) }
         },

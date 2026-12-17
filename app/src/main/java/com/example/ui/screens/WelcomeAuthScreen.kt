@@ -48,6 +48,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,7 +87,8 @@ fun WelcomeAuthScreen(
     isSigningIn: Boolean,
     authErrorMessage: String?,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onSignInGoogle: () -> Unit
+    onSignInGoogle: () -> Unit,
+    onSkipSignIn: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     var logoVisible by remember { mutableStateOf(false) }
@@ -364,6 +366,28 @@ fun WelcomeAuthScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
+
+                        OutlinedButton(
+                            onClick = onSkipSignIn,
+                            enabled = !isSigningIn,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("welcome_skip_signin_button")
+                        ) {
+                            Text(
+                                text = strings.skipSignInButton,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+
+                        Text(
+                            text = strings.optionalSyncHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }

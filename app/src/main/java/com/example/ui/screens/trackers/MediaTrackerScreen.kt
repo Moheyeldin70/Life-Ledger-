@@ -31,15 +31,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +52,9 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -69,7 +68,7 @@ fun MediaTrackerScreen(
     onDelete: (MediaItem) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var viewMode by remember { mutableIntStateOf(0) } // 0 = List, 1 = Matrix Grid
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var statusFilter by remember { mutableStateOf("ALL") }
     var editingItem by remember { mutableStateOf<MediaItem?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -95,14 +94,11 @@ fun MediaTrackerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(selected = viewMode == 0, onClick = { viewMode = 0 }, shape = SegmentedButtonDefaults.itemShape(0, 2)) {
-                        Text(strings.listViewLabel)
-                    }
-                    SegmentedButton(selected = viewMode == 1, onClick = { viewMode = 1 }, shape = SegmentedButtonDefaults.itemShape(1, 2)) {
-                        Text(strings.gridViewLabel)
-                    }
-                }
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.GRID),
+                    onSelectMode = { viewMode = it }
+                )
             }
 
             item {
@@ -119,19 +115,58 @@ fun MediaTrackerScreen(
 
             if (filtered.isEmpty()) {
                 item { EmptyStateCard(strings.emptyStateMessage) }
-            } else if (viewMode == 0) {
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf(
+                            "Title",
+                            strings.habitTypeLabel,
+                            "Status",
+                            strings.startDateLabel,
+                            strings.finishDateLabel,
+                            strings.episodesLabel,
+                            strings.ratingLabel
+                        ),
+                        rows = filtered.map { item ->
+                            listOf(
+                                item.title,
+                                item.mediaType,
+                                item.status,
+                                item.startDate,
+                                item.finishDate,
+                                "${item.completedEpisodes}/${item.totalEpisodes}",
+                                if (item.rating > 0) "${item.rating}/10" else "-"
+                            )
+                        },
+                        onRowClick = { idx ->
+                            filtered.getOrNull(idx)?.let { editingItem = it; showDialog = true }
+                        }
+                    )
+                }
+            } else if (viewMode == TrackerViewMode.CARDS) {
                 items(filtered, key = { it.id }) { item ->
                     val ratio = if (item.totalEpisodes > 0) item.completedEpisodes.toFloat() / item.totalEpisodes.toFloat() else 0f
                     SectionCard {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.title, style = MaterialTheme.typography.titleMedium)
-                                Text("${item.mediaType} • ${item.status} • ★ ${item.rating}/10", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(6.dp))
-                                LinearProgressIndicator(
-                                    progress = { ratio.coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                                )
+                                val metaParts = buildList {
+                                    if (item.mediaType.isNotBlank()) add(item.mediaType)
+                                    add(item.status)
+                                    if (item.rating > 0) add("★ ${item.rating}/10")
+                                }
+                                Text(metaParts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val dateSpan = listOf(item.startDate, item.finishDate).filter { it.isNotBlank() }.joinToString(" → ")
+                                if (dateSpan.isNotBlank()) {
+                                    Text(dateSpan, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                                if (item.totalEpisodes > 0 || item.completedEpisodes > 0) {
+                                    Spacer(Modifier.height(6.dp))
+                                    LinearProgressIndicator(
+                                        progress = { ratio.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                    )
+                                }
                                 if (item.notes.isNotBlank()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(item.notes, style = MaterialTheme.typography.bodySmall)
@@ -171,7 +206,18 @@ fun MediaTrackerScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.Star, contentDescription = null, tint = WarmAmberSecondary, modifier = Modifier.size(16.dp))
-                                    Text(" ${item.rating}/10 • ${item.completedEpisodes}/${item.totalEpisodes}", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        " ${if (item.rating > 0) "${item.rating}/10" else "-"} • ${item.completedEpisodes}/${item.totalEpisodes}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                Row {
+                                    IconButton(onClick = { editingItem = item; showDialog = true }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                    }
+                                    IconButton(onClick = { pendingDelete = item }) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                                    }
                                 }
                             }
                         }
@@ -209,12 +255,16 @@ private fun MediaEditorDialog(
 ) {
     val strings = LocalAppStrings.current
     var title by remember { mutableStateOf(initial?.title ?: "") }
-    var type by remember { mutableStateOf(initial?.mediaType ?: "Anime") }
+    var type by remember { mutableStateOf(initial?.mediaType ?: "") }
     var status by remember { mutableStateOf(initial?.status ?: "WATCHING") }
-    var completed by remember { mutableStateOf((initial?.completedEpisodes ?: 0).toString()) }
-    var total by remember { mutableStateOf((initial?.totalEpisodes ?: 12).toString()) }
-    var rating by remember { mutableStateOf((initial?.rating ?: 8).toString()) }
+    var startDate by remember { mutableStateOf(initial?.startDate ?: "") }
+    var finishDate by remember { mutableStateOf(initial?.finishDate ?: "") }
+    var completed by remember { mutableStateOf(if (initial != null && initial.completedEpisodes > 0) initial.completedEpisodes.toString() else "") }
+    var total by remember { mutableStateOf(if (initial != null && initial.totalEpisodes > 0) initial.totalEpisodes.toString() else "") }
+    var rating by remember { mutableStateOf(if (initial != null && initial.rating > 0) initial.rating.toString() else "") }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
+
+    val quickTypes = listOf("Anime", "Manga", "Movies", "Books", "Stories & Novels", "Series", "Course")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -222,8 +272,9 @@ private fun MediaEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = type, onValueChange = { type = it }, label = { Text(strings.habitTypeLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Anime", "Series", "Movie", "Book", "Course").forEach { t ->
+                    quickTypes.forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t) })
                     }
                 }
@@ -231,6 +282,10 @@ private fun MediaEditorDialog(
                     listOf("COMPLETED", "WATCHING", "PLANNED").forEach { s ->
                         FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s.take(5)) })
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text(strings.startDateLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = finishDate, onValueChange = { finishDate = it }, label = { Text(strings.finishDateLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = completed, onValueChange = { completed = it }, label = { Text("Done") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
@@ -248,11 +303,13 @@ private fun MediaEditorDialog(
                     onSave(
                         base.copy(
                             title = title.trim(),
-                            mediaType = type,
+                            mediaType = type.trim().ifBlank { "Custom" },
                             status = status,
+                            startDate = startDate.trim(),
+                            finishDate = finishDate.trim(),
                             completedEpisodes = completed.toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                            totalEpisodes = total.toIntOrNull()?.coerceAtLeast(1) ?: 12,
-                            rating = rating.toIntOrNull()?.coerceIn(1, 10) ?: 8,
+                            totalEpisodes = total.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            rating = rating.toIntOrNull()?.coerceIn(0, 10) ?: 0,
                             notes = notes.trim()
                         )
                     )

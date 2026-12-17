@@ -26,6 +26,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -52,6 +53,9 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
 import java.util.Locale
 
@@ -60,22 +64,27 @@ fun JapanTripScreen(
     state: LifeLedgerUiState,
     onUpsert: (JapanExpense) -> Unit,
     onDelete: (JapanExpense) -> Unit,
-    onUpdateRate: (Double) -> Unit
+    onUpdateRate: (Double) -> Unit,
+    onLoadTemplate: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val fallbackCur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var scopeFilter by remember { mutableStateOf("ALL") } // ALL, JAPAN, EGYPT
     var editingItem by remember { mutableStateOf<JapanExpense?>(null) }
     var showDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<JapanExpense?>(null) }
 
-    val inJapanItems = state.japanExpenses.filter { it.locationScope == "JAPAN" }
-    val inEgyptItems = state.japanExpenses.filter { it.locationScope == "EGYPT" }
+    val inJapanItems = state.japanExpenses.filter { it.locationScope.equals("JAPAN", ignoreCase = true) }
+    val inEgyptItems = state.japanExpenses.filter { it.locationScope.equals("EGYPT", ignoreCase = true) }
     val japanSubYen = inJapanItems.sumOf { it.totalYen }
     val egyptSubYen = inEgyptItems.sumOf { it.totalYen }
     val grandYen = state.japanExpenses.sumOf { it.totalYen }
     val grandEgp = state.japanExpenses.sumOf { it.totalEgp }
 
-    val filtered = state.japanExpenses.filter { scopeFilter == "ALL" || it.locationScope == scopeFilter }
+    val filtered = state.japanExpenses.filter {
+        scopeFilter == "ALL" || it.locationScope.equals(scopeFilter, ignoreCase = true)
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -118,7 +127,7 @@ fun JapanTripScreen(
                         ) {
                             Text(strings.trackerJapanTitle, style = MaterialTheme.typography.headlineSmall, color = Color.White)
                             Text(
-                                text = "¥${String.format(Locale.US, "%,.0f", grandYen)}  •  ${String.format(Locale.US, "%,.0f", grandEgp)} EGP",
+                                text = "${String.format(Locale.US, "%,.0f", grandYen)} JPY  •  ${String.format(Locale.US, "%,.0f", grandEgp)} $fallbackCur",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color(0xFFFBBF24)
                             )
@@ -135,40 +144,46 @@ fun JapanTripScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.inJapan, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("¥${String.format(Locale.US, "%,.0f", japanSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("${String.format(Locale.US, "%,.0f", inJapanItems.sumOf { it.totalEgp })} EGP", style = MaterialTheme.typography.bodySmall)
+                            Text("${String.format(Locale.US, "%,.0f", japanSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", inJapanItems.sumOf { it.totalEgp })} $fallbackCur", style = MaterialTheme.typography.bodySmall)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.inEgypt, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("¥${String.format(Locale.US, "%,.0f", egyptSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("${String.format(Locale.US, "%,.0f", inEgyptItems.sumOf { it.totalEgp })} EGP", style = MaterialTheme.typography.bodySmall)
+                            Text("${String.format(Locale.US, "%,.0f", egyptSubYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", inEgyptItems.sumOf { it.totalEgp })} $fallbackCur", style = MaterialTheme.typography.bodySmall)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.grandTotal, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("¥${String.format(Locale.US, "%,.0f", grandYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text("${String.format(Locale.US, "%,.0f", grandEgp)} EGP", style = MaterialTheme.typography.bodySmall)
+                            Text("${String.format(Locale.US, "%,.0f", grandYen)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("${String.format(Locale.US, "%,.0f", grandEgp)} $fallbackCur", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     var rateInput by remember(state.settings.yenToEgpRate) { mutableStateOf(state.settings.yenToEgpRate.toString()) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = rateInput,
-                            onValueChange = {
-                                rateInput = it
-                                it.toDoubleOrNull()?.let { r -> if (r > 0) onUpdateRate(r) }
-                            },
-                            label = { Text(strings.exchangeRateLabel) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    OutlinedTextField(
+                        value = rateInput,
+                        onValueChange = {
+                            rateInput = it
+                            it.toDoubleOrNull()?.let { r -> if (r > 0) onUpdateRate(r) }
+                        },
+                        label = { Text(strings.exchangeRateLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.GRID),
+                    onSelectMode = { viewMode = it }
+                )
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = scopeFilter == "ALL", onClick = { scopeFilter = "ALL" }, label = { Text(strings.allFilter) })
                     FilterChip(selected = scopeFilter == "JAPAN", onClick = { scopeFilter = "JAPAN" }, label = { Text(strings.inJapan) })
                     FilterChip(selected = scopeFilter == "EGYPT", onClick = { scopeFilter = "EGYPT" }, label = { Text(strings.inEgypt) })
@@ -176,7 +191,70 @@ fun JapanTripScreen(
             }
 
             if (filtered.isEmpty()) {
-                item { EmptyStateCard(strings.emptyStateMessage) }
+                item {
+                    EmptyStateCard(strings.emptyStateMessage)
+                }
+                if (state.japanExpenses.isEmpty()) {
+                    item {
+                        OutlinedButton(
+                            onClick = onLoadTemplate,
+                            modifier = Modifier.fillMaxWidth().testTag("load_japan_template_button")
+                        ) {
+                            Text(strings.loadTemplateButton)
+                        }
+                    }
+                }
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf(
+                            strings.dayLabel,
+                            strings.storeLabel,
+                            strings.productLabel,
+                            strings.qtyLabel,
+                            strings.unitPriceYen,
+                            strings.grandTotal,
+                            "Scope"
+                        ),
+                        rows = filtered.map { item ->
+                            listOf(
+                                item.dayLabel,
+                                item.storeName,
+                                item.productName,
+                                item.quantity.toString(),
+                                "${String.format(Locale.US, "%.0f", item.unitPriceYen)} ${item.primaryCurrency}",
+                                "${String.format(Locale.US, "%.0f", item.totalEgp)} ${item.secondaryCurrency}",
+                                item.locationScope
+                            )
+                        },
+                        onRowClick = { idx ->
+                            filtered.getOrNull(idx)?.let { editingItem = it; showDialog = true }
+                        }
+                    )
+                }
+            } else if (viewMode == TrackerViewMode.GRID) {
+                items(filtered.chunked(2)) { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { item ->
+                            SectionCard(modifier = Modifier.weight(1f)) {
+                                Text(item.productName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(item.storeName.ifBlank { item.locationScope }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Text("${item.quantity} × ${String.format(Locale.US, "%.0f", item.unitPriceYen)} ${item.primaryCurrency}", style = MaterialTheme.typography.labelSmall)
+                                Text("${String.format(Locale.US, "%.0f", item.totalEgp)} ${item.secondaryCurrency}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Row {
+                                    IconButton(onClick = { editingItem = item; showDialog = true }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                    }
+                                    IconButton(onClick = { pendingDelete = item }) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             } else {
                 items(filtered, key = { it.id }) { item ->
                     SectionCard {
@@ -186,13 +264,20 @@ fun JapanTripScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.productName, style = MaterialTheme.typography.titleMedium)
+                                val meta = listOf(
+                                    item.dayLabel,
+                                    item.storeName,
+                                    if (item.locationScope.equals("JAPAN", true)) strings.inJapan else if (item.locationScope.equals("EGYPT", true)) strings.inEgypt else item.locationScope
+                                ).filter { it.isNotBlank() }.joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
-                                    text = "${item.dayLabel} • ${item.storeName} • ${if (item.locationScope == "JAPAN") strings.inJapan else strings.inEgypt}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${item.quantity} × ¥${String.format(Locale.US, "%.0f", item.unitPriceYen)} = ¥${String.format(Locale.US, "%,.0f", item.totalYen)} (${String.format(Locale.US, "%.0f", item.totalEgp)} EGP)",
+                                    text = "${item.quantity} × ${String.format(Locale.US, "%.0f", item.unitPriceYen)} ${item.primaryCurrency} = ${String.format(Locale.US, "%,.0f", item.totalYen)} (${String.format(Locale.US, "%.0f", item.totalEgp)} ${item.secondaryCurrency})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -215,6 +300,7 @@ fun JapanTripScreen(
         JapanExpenseDialog(
             initial = editingItem,
             defaultRate = state.settings.yenToEgpRate,
+            defaultSecondaryCurrency = fallbackCur,
             onDismiss = { showDialog = false },
             onSave = {
                 onUpsert(it)
@@ -236,15 +322,18 @@ fun JapanTripScreen(
 private fun JapanExpenseDialog(
     initial: JapanExpense?,
     defaultRate: Double,
+    defaultSecondaryCurrency: String,
     onDismiss: () -> Unit,
     onSave: (JapanExpense) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "Day 1") }
-    var storeName by remember { mutableStateOf(initial?.storeName ?: "Uniqlo") }
+    var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "") }
+    var storeName by remember { mutableStateOf(initial?.storeName ?: "") }
     var productName by remember { mutableStateOf(initial?.productName ?: "") }
-    var quantity by remember { mutableStateOf((initial?.quantity ?: 1).toString()) }
-    var unitPrice by remember { mutableStateOf((initial?.unitPriceYen ?: 1990.0).toString()) }
+    var quantity by remember { mutableStateOf(initial?.quantity?.toString() ?: "1") }
+    var unitPrice by remember { mutableStateOf(if (initial != null && initial.unitPriceYen > 0) initial.unitPriceYen.toString() else "") }
+    var primaryCur by remember { mutableStateOf(initial?.primaryCurrency ?: "JPY") }
+    var secondaryCur by remember { mutableStateOf(initial?.secondaryCurrency ?: defaultSecondaryCurrency) }
     var scope by remember { mutableStateOf(initial?.locationScope ?: "JAPAN") }
 
     AlertDialog(
@@ -252,12 +341,18 @@ private fun JapanExpenseDialog(
         title = { Text(if (initial == null) strings.addExpense else strings.editButton) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = storeName, onValueChange = { storeName = it }, label = { Text(strings.storeLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text(strings.productLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = storeName, onValueChange = { storeName = it }, label = { Text(strings.storeLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text(strings.qtyLabel) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = unitPrice, onValueChange = { unitPrice = it }, label = { Text(strings.unitPriceYen) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = primaryCur, onValueChange = { primaryCur = it.take(8) }, label = { Text("${strings.currencyLabel} 1") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = secondaryCur, onValueChange = { secondaryCur = it.take(8) }, label = { Text("${strings.currencyLabel} 2") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = scope == "JAPAN", onClick = { scope = "JAPAN" }, label = { Text(strings.inJapan) })
@@ -278,6 +373,8 @@ private fun JapanExpenseDialog(
                             quantity = quantity.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                             unitPriceYen = unitPrice.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
                             exchangeRateEgpPerYen = defaultRate,
+                            primaryCurrency = primaryCur.trim().ifBlank { "JPY" },
+                            secondaryCurrency = secondaryCur.trim().ifBlank { defaultSecondaryCurrency },
                             locationScope = scope
                         )
                     )

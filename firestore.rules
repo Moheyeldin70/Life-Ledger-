@@ -43,8 +43,11 @@ service cloud.firestore {
              data.email is string && data.email.size() <= 200 &&
              data.language in ['EN', 'AR', 'JA'] &&
              data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
-             data.yenToEgpRate is number && data.yenToEgpRate > 0 && data.yenToEgpRate <= 1000 &&
-             data.targetWeightKg is number && data.targetWeightKg >= 20 && data.targetWeightKg <= 400;
+             data.yenToEgpRate is number && data.yenToEgpRate > 0 && data.yenToEgpRate <= 10000 &&
+             data.targetWeightKg is number && data.targetWeightKg >= 20 && data.targetWeightKg <= 400 &&
+             (!('defaultCurrency' in data) || (data.defaultCurrency is string && data.defaultCurrency.size() <= 24)) &&
+             (!('customHabitTypesJson' in data) || (data.customHabitTypesJson is string && data.customHabitTypesJson.size() <= 4000)) &&
+             (!('hiddenBuiltinTrackersJson' in data) || (data.hiddenBuiltinTrackersJson is string && data.hiddenBuiltinTrackersJson.size() <= 2000));
     }
 
     function isValidTodo(data, userId) {
@@ -81,9 +84,11 @@ service cloud.firestore {
              data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 200 &&
              data.quantity is int && data.quantity >= 1 && data.quantity <= 10000 &&
              data.unitPriceYen is number && data.unitPriceYen >= 0 && data.unitPriceYen <= 100000000 &&
-             data.exchangeRateEgpPerYen is number && data.exchangeRateEgpPerYen > 0 && data.exchangeRateEgpPerYen <= 1000 &&
-             data.locationScope in ['JAPAN', 'EGYPT'] &&
+             data.exchangeRateEgpPerYen is number && data.exchangeRateEgpPerYen > 0 && data.exchangeRateEgpPerYen <= 10000 &&
+             data.locationScope is string && data.locationScope.size() >= 1 && data.locationScope.size() <= 40 &&
              data.category is string && data.category.size() <= 80 &&
+             (!('primaryCurrency' in data) || (data.primaryCurrency is string && data.primaryCurrency.size() <= 24)) &&
+             (!('secondaryCurrency' in data) || (data.secondaryCurrency is string && data.secondaryCurrency.size() <= 24)) &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -94,7 +99,8 @@ service cloud.firestore {
              data.type in ['INCOME', 'EXPENSE'] &&
              data.partyOrItem is string && data.partyOrItem.size() >= 1 && data.partyOrItem.size() <= 200 &&
              data.category is string && data.category.size() <= 80 &&
-             data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+             data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+             (!('currency' in data) || (data.currency is string && data.currency.size() <= 24)) &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -104,9 +110,10 @@ service cloud.firestore {
              data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
              data.nameAr is string && data.nameAr.size() <= 120 &&
              data.nameJa is string && data.nameJa.size() <= 120 &&
-             data.percentage is number && data.percentage >= 0 && data.percentage <= 100 &&
+             data.percentage is number && data.percentage >= 0 && data.percentage <= 1000 &&
              data.categoryKey is string && data.categoryKey.size() <= 80 &&
              data.colorHex is int &&
+             (!('currency' in data) || (data.currency is string && data.currency.size() <= 24)) &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -114,15 +121,15 @@ service cloud.firestore {
     function isValidFitnessRecord(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.date is string && data.date.size() <= 32 &&
-             data.heightCm is number && data.heightCm >= 50 && data.heightCm <= 300 &&
-             data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 500 &&
+             data.heightCm is number && data.heightCm >= 0 && data.heightCm <= 300 &&
+             data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 500 &&
              data.bodyType is string && data.bodyType.size() <= 80 &&
-             data.bodyFatPercent is number && data.bodyFatPercent >= 1 && data.bodyFatPercent <= 80 &&
-             data.waterPercent is number && data.waterPercent >= 10 && data.waterPercent <= 90 &&
-             data.musclePercent is number && data.musclePercent >= 5 && data.musclePercent <= 80 &&
-             data.boneDensityKg is number && data.boneDensityKg >= 0.5 && data.boneDensityKg <= 15 &&
-             data.visceralFat is number && data.visceralFat >= 1 && data.visceralFat <= 60 &&
-             data.bmrKcal is int && data.bmrKcal >= 400 && data.bmrKcal <= 10000 &&
+             data.bodyFatPercent is number && data.bodyFatPercent >= 0 && data.bodyFatPercent <= 80 &&
+             data.waterPercent is number && data.waterPercent >= 0 && data.waterPercent <= 90 &&
+             data.musclePercent is number && data.musclePercent >= 0 && data.musclePercent <= 80 &&
+             data.boneDensityKg is number && data.boneDensityKg >= 0 && data.boneDensityKg <= 15 &&
+             data.visceralFat is number && data.visceralFat >= 0 && data.visceralFat <= 60 &&
+             data.bmrKcal is int && data.bmrKcal >= 0 && data.bmrKcal <= 10000 &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -132,11 +139,12 @@ service cloud.firestore {
              data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
              data.startTime is string && data.startTime.size() <= 16 &&
              data.endTime is string && data.endTime.size() <= 16 &&
-             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 160 &&
+             data.studentName is string && data.studentName.size() <= 160 &&
              data.subject is string && data.subject.size() <= 80 &&
              data.freeBlock is bool &&
              data.status in ['UPCOMING', 'COMPLETED', 'CANCELLED'] &&
              data.feeAmount is number && data.feeAmount >= 0 && data.feeAmount <= 1000000 &&
+             (!('currency' in data) || (data.currency is string && data.currency.size() <= 24)) &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -145,9 +153,9 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.date is string && data.date.size() <= 32 &&
              data.dayLabel is string && data.dayLabel.size() <= 64 &&
-             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
-             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 300 &&
-             data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 1440 &&
+             data.subject is string && data.subject.size() <= 80 &&
+             data.topic is string && data.topic.size() <= 300 &&
+             data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 1440 &&
              data.completed is bool &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
@@ -157,6 +165,9 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.date is string && data.date == logId && data.date.size() <= 32 &&
              data.status in ['CLEAN', 'RELAPSE'] &&
+             (!('timeStr' in data) || (data.timeStr is string && data.timeStr.size() <= 32)) &&
+             (!('habitType' in data) || (data.habitType is string && data.habitType.size() <= 120)) &&
+             (!('sourceOrWebsite' in data) || (data.sourceOrWebsite is string && data.sourceOrWebsite.size() <= 200)) &&
              data.reflectionNote is string && data.reflectionNote.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -167,8 +178,34 @@ service cloud.firestore {
              data.mediaType is string && data.mediaType.size() <= 60 &&
              data.status in ['COMPLETED', 'WATCHING', 'PLANNED'] &&
              data.completedEpisodes is int && data.completedEpisodes >= 0 && data.completedEpisodes <= 100000 &&
-             data.totalEpisodes is int && data.totalEpisodes >= 1 && data.totalEpisodes <= 100000 &&
+             data.totalEpisodes is int && data.totalEpisodes >= 0 && data.totalEpisodes <= 100000 &&
              data.rating is int && data.rating >= 0 && data.rating <= 10 &&
+             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 40)) &&
+             (!('finishDate' in data) || (data.finishDate is string && data.finishDate.size() <= 40)) &&
+             data.notes is string && data.notes.size() <= 2000 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0;
+    }
+
+    function isValidCustomTrackerTable(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.templateKey is string && data.templateKey.size() <= 64 &&
+             data.viewMode in ['CARDS', 'TABLE', 'GRID', 'SCHEDULE', 'CHART'] &&
+             data.columnsJson is string && data.columnsJson.size() <= 16000 &&
+             data.accentColorHex is int &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0;
+    }
+
+    function isValidCustomTrackerRow(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.tableId is string && data.tableId.size() >= 1 && data.tableId.size() <= 128 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000 &&
+             data.dateOrGroup is string && data.dateOrGroup.size() <= 120 &&
+             data.cellsJson is string && data.cellsJson.size() <= 20000 &&
+             data.numericValue is number &&
+             data.checked is bool &&
              data.notes is string && data.notes.size() <= 2000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
@@ -179,7 +216,7 @@ service cloud.firestore {
 
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson', 'createdAt', 'updatedAt']) &&
                        hasValidTimestampsOnCreate(incoming()) &&
                        isValidUserProfile(incoming(), userId);
 
@@ -187,7 +224,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        hasValidTimestampsOnUpdate(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -228,14 +265,14 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(expenseId) &&
                          incoming().keys().hasAll(['userId', 'dayLabel', 'storeName', 'productName', 'quantity', 'unitPriceYen', 'exchangeRateEgpPerYen', 'locationScope', 'category', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'dayLabel', 'storeName', 'productName', 'quantity', 'unitPriceYen', 'exchangeRateEgpPerYen', 'locationScope', 'category', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dayLabel', 'storeName', 'productName', 'quantity', 'unitPriceYen', 'exchangeRateEgpPerYen', 'locationScope', 'category', 'primaryCurrency', 'secondaryCurrency', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidJapanExpense(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(expenseId) &&
                          isValidJapanExpense(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['dayLabel', 'storeName', 'productName', 'quantity', 'unitPriceYen', 'exchangeRateEgpPerYen', 'locationScope', 'category', 'notes', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dayLabel', 'storeName', 'productName', 'quantity', 'unitPriceYen', 'exchangeRateEgpPerYen', 'locationScope', 'category', 'primaryCurrency', 'secondaryCurrency', 'notes', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(expenseId);
       }
 
@@ -244,14 +281,14 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(entryId) &&
                          incoming().keys().hasAll(['userId', 'date', 'type', 'partyOrItem', 'category', 'amount', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'date', 'type', 'partyOrItem', 'category', 'amount', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'date', 'type', 'partyOrItem', 'category', 'amount', 'currency', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidCashflowEntry(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(entryId) &&
                          isValidCashflowEntry(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['date', 'type', 'partyOrItem', 'category', 'amount', 'notes', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['date', 'type', 'partyOrItem', 'category', 'amount', 'currency', 'notes', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(entryId);
       }
 
@@ -260,14 +297,14 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(ruleId) &&
                          incoming().keys().hasAll(['userId', 'name', 'nameAr', 'nameJa', 'percentage', 'categoryKey', 'colorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'name', 'nameAr', 'nameJa', 'percentage', 'categoryKey', 'colorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'nameAr', 'nameJa', 'percentage', 'categoryKey', 'colorHex', 'currency', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidBudgetRule(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(ruleId) &&
                          isValidBudgetRule(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameAr', 'nameJa', 'percentage', 'categoryKey', 'colorHex', 'sortOrder', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameAr', 'nameJa', 'percentage', 'categoryKey', 'colorHex', 'currency', 'sortOrder', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(ruleId);
       }
 
@@ -292,14 +329,14 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(sessionId) &&
                          incoming().keys().hasAll(['userId', 'dayOfWeek', 'startTime', 'endTime', 'studentName', 'subject', 'freeBlock', 'status', 'feeAmount', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'dayOfWeek', 'startTime', 'endTime', 'studentName', 'subject', 'freeBlock', 'status', 'feeAmount', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dayOfWeek', 'startTime', 'endTime', 'studentName', 'subject', 'freeBlock', 'status', 'feeAmount', 'currency', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidTutoringSession(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(sessionId) &&
                          isValidTutoringSession(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['dayOfWeek', 'startTime', 'endTime', 'studentName', 'subject', 'freeBlock', 'status', 'feeAmount', 'notes', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dayOfWeek', 'startTime', 'endTime', 'studentName', 'subject', 'freeBlock', 'status', 'feeAmount', 'currency', 'notes', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(sessionId);
       }
 
@@ -324,14 +361,14 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(logId) &&
                          incoming().keys().hasAll(['userId', 'date', 'status', 'reflectionNote', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'date', 'status', 'reflectionNote', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'date', 'status', 'timeStr', 'habitType', 'sourceOrWebsite', 'reflectionNote', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidHabitLog(incoming(), userId, logId);
         allow update: if isOwner(userId) && isValidId(logId) &&
                          isValidHabitLog(incoming(), userId, logId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['date', 'status', 'reflectionNote', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['date', 'status', 'timeStr', 'habitType', 'sourceOrWebsite', 'reflectionNote', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(logId);
       }
 
@@ -340,15 +377,47 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(mediaId) &&
                          incoming().keys().hasAll(['userId', 'title', 'mediaType', 'status', 'completedEpisodes', 'totalEpisodes', 'rating', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'title', 'mediaType', 'status', 'completedEpisodes', 'totalEpisodes', 'rating', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'mediaType', 'status', 'completedEpisodes', 'totalEpisodes', 'rating', 'startDate', 'finishDate', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                          hasValidTimestampsOnCreate(incoming()) &&
                          isValidMediaItem(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(mediaId) &&
                          isValidMediaItem(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          hasValidTimestampsOnUpdate(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mediaType', 'status', 'completedEpisodes', 'totalEpisodes', 'rating', 'notes', 'updatedAtMillis', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mediaType', 'status', 'completedEpisodes', 'totalEpisodes', 'rating', 'startDate', 'finishDate', 'notes', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(mediaId);
+      }
+
+      match /customTrackerTables/{tableId} {
+        allow get: if isOwner(userId) && isValidId(tableId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(tableId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'description', 'templateKey', 'viewMode', 'columnsJson', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'description', 'templateKey', 'viewMode', 'columnsJson', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidCustomTrackerTable(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(tableId) &&
+                         isValidCustomTrackerTable(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         hasValidTimestampsOnUpdate(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'templateKey', 'viewMode', 'columnsJson', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(tableId);
+      }
+
+      match /customTrackerRows/{rowId} {
+        allow get: if isOwner(userId) && isValidId(rowId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(rowId) &&
+                         incoming().keys().hasAll(['userId', 'tableId', 'sortOrder', 'dateOrGroup', 'cellsJson', 'numericValue', 'checked', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'tableId', 'sortOrder', 'dateOrGroup', 'cellsJson', 'numericValue', 'checked', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidCustomTrackerRow(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(rowId) &&
+                         isValidCustomTrackerRow(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         hasValidTimestampsOnUpdate(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['tableId', 'sortOrder', 'dateOrGroup', 'cellsJson', 'numericValue', 'checked', 'notes', 'updatedAtMillis', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(rowId);
       }
     }
   }

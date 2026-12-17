@@ -6,6 +6,8 @@ import com.example.data.local.LifeLedgerDao
 import com.example.data.local.LifeLedgerDatabase
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
 import com.example.data.model.HabitLog
@@ -58,6 +60,10 @@ class LifeLedgerRepository(
     val habitLogs = dao.observeHabitLogs()
     val mediaItems = dao.observeMediaItems()
     val generatedReports = dao.observeGeneratedReports()
+    val customTrackerTables = dao.observeCustomTrackerTables()
+    val customTrackerRows = dao.observeCustomTrackerRows()
+
+    private val isCloudActive: Boolean get() = currentUserId.isNotBlank()
 
     suspend fun clearAllLocalTables() {
         dao.clearTodos()
@@ -71,11 +77,16 @@ class LifeLedgerRepository(
         dao.clearHabitLogs()
         dao.clearMediaItems()
         dao.clearGeneratedReports()
+        dao.clearCustomTrackerTables()
+        dao.clearCustomTrackerRows()
     }
 
     suspend fun prepareSessionForUser(email: String, displayName: String) {
+        if (!isCloudActive) return
         val currentSettings = settingsRepo.settings.first()
-        if (currentSettings.activeUserUid != currentUserId) {
+        val switchingAccounts = currentSettings.activeUserUid.isNotBlank() &&
+            currentSettings.activeUserUid != currentUserId
+        if (switchingAccounts) {
             clearAllLocalTables()
         }
         settingsRepo.setActiveUserProfile(currentUserId, email, displayName)
@@ -86,6 +97,10 @@ class LifeLedgerRepository(
             email = email,
             settings = refreshed
         )
+        // If user previously created local entries in offline mode, push them to their newly connected account
+        if (currentSettings.activeUserUid.isBlank()) {
+            pushAllLocalToCloud(refreshed)
+        }
     }
 
     fun observeRemoteProfileAndApply(): Flow<Result<com.example.data.remote.UserProfileDoc?>> =
@@ -96,6 +111,10 @@ class LifeLedgerRepository(
                 AppThemeMode.entries.firstOrNull { it.name == doc.themeMode }?.let { settingsRepo.setThemeMode(it) }
                 settingsRepo.setYenToEgpRate(doc.yenToEgpRate)
                 settingsRepo.setTargetWeightKg(doc.targetWeightKg)
+                if (doc.defaultCurrency.isNotBlank()) settingsRepo.setDefaultCurrency(doc.defaultCurrency)
+                val types = UserSettings.parseJsonStringList(doc.customHabitTypesJson)
+                if (types.isNotEmpty()) settingsRepo.setCustomHabitTypes(types)
+                settingsRepo.setHiddenBuiltinTrackers(UserSettings.parseJsonStringList(doc.hiddenBuiltinTrackersJson))
             }
         }
 
@@ -250,15 +269,53 @@ class LifeLedgerRepository(
             }
         }
 
-    suspend fun pushProfileSettings(settings: UserSettings): Result<Unit> =
-        firestoreRepo.upsertUserProfile(
+    fun observeAndMergeCustomTrackerTables(): Flow<Result<RemoteSnapshot<CustomTrackerTable>>> =
+        firestoreRepo.observeCustomTrackerTables(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllCustomTrackerTablesOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertCustomTrackerTables(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach {
+                        dao.deleteCustomTrackerTable(it)
+                        dao.deleteRowsForTable(it)
+                    }
+                }
+            }
+        }
+
+    fun observeAndMergeCustomTrackerRows(): Flow<Result<RemoteSnapshot<CustomTrackerRow>>> =
+        firestoreRepo.observeCustomTrackerRows(currentUserId).onEach { res ->
+            res.getOrNull()?.let { snap ->
+                val localMap = dao.getAllCustomTrackerRowsOnce().associateBy { it.id }
+                val toUpsert = snap.items.filter { r ->
+                    val l = localMap[r.id]; l == null || r.updatedAt >= l.updatedAt
+                }
+                if (toUpsert.isNotEmpty()) dao.upsertCustomTrackerRows(toUpsert)
+                if (!snap.hasPendingWrites) {
+                    val remoteIds = snap.items.map { it.id }.toSet()
+                    localMap.keys.filter { it !in remoteIds }.forEach { dao.deleteCustomTrackerRow(it) }
+                }
+            }
+        }
+
+    suspend fun pushProfileSettings(settings: UserSettings): Result<Unit> {
+        if (!isCloudActive) return Result.success(Unit)
+        return firestoreRepo.upsertUserProfile(
             userId = currentUserId,
             displayName = settings.userName,
             email = settings.googleAccountEmail,
             settings = settings
         )
+    }
 
     suspend fun pushAllLocalToCloud(settings: UserSettings): Result<MergeStats> {
+        if (!isCloudActive) {
+            return Result.success(MergeStats(0, 0, System.currentTimeMillis()))
+        }
         var count = 0
         var firstError: Throwable? = null
         fun track(r: Result<Unit>) {
@@ -275,6 +332,8 @@ class LifeLedgerRepository(
         dao.getAllRevisionBlocksOnce().forEach { track(firestoreRepo.upsertRevisionBlock(currentUserId, it)) }
         dao.getAllHabitLogsOnce().forEach { track(firestoreRepo.upsertHabitLog(currentUserId, it)) }
         dao.getAllMediaItemsOnce().forEach { track(firestoreRepo.upsertMediaItem(currentUserId, it)) }
+        dao.getAllCustomTrackerTablesOnce().forEach { track(firestoreRepo.upsertCustomTrackerTable(currentUserId, it)) }
+        dao.getAllCustomTrackerRowsOnce().forEach { track(firestoreRepo.upsertCustomTrackerRow(currentUserId, it)) }
         return if (firstError != null && count == 0) {
             Result.failure(firstError!!)
         } else {
@@ -285,111 +344,139 @@ class LifeLedgerRepository(
     suspend fun upsertTodo(item: TodoItem): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertTodo(stamped)
-        return firestoreRepo.upsertTodo(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertTodo(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteTodo(id: String): Result<Unit> {
         dao.deleteTodo(id)
-        return firestoreRepo.deleteTodo(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteTodo(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertPlannerBlock(item: PlannerBlock): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertPlannerBlock(stamped)
-        return firestoreRepo.upsertPlannerBlock(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertPlannerBlock(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deletePlannerBlock(id: String): Result<Unit> {
         dao.deletePlannerBlock(id)
-        return firestoreRepo.deletePlannerBlock(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deletePlannerBlock(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertJapanExpense(item: JapanExpense): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertJapanExpense(stamped)
-        return firestoreRepo.upsertJapanExpense(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertJapanExpense(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteJapanExpense(id: String): Result<Unit> {
         dao.deleteJapanExpense(id)
-        return firestoreRepo.deleteJapanExpense(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteJapanExpense(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertCashflowEntry(item: CashflowEntry): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertCashflowEntry(stamped)
-        return firestoreRepo.upsertCashflowEntry(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertCashflowEntry(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteCashflowEntry(id: String): Result<Unit> {
         dao.deleteCashflowEntry(id)
-        return firestoreRepo.deleteCashflowEntry(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteCashflowEntry(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertBudgetRule(item: BudgetRule): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertBudgetRule(stamped)
-        return firestoreRepo.upsertBudgetRule(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertBudgetRule(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteBudgetRule(id: String): Result<Unit> {
         dao.deleteBudgetRule(id)
-        return firestoreRepo.deleteBudgetRule(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteBudgetRule(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertFitnessRecord(item: FitnessRecord): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertFitnessRecord(stamped)
-        return firestoreRepo.upsertFitnessRecord(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertFitnessRecord(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteFitnessRecord(id: String): Result<Unit> {
         dao.deleteFitnessRecord(id)
-        return firestoreRepo.deleteFitnessRecord(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteFitnessRecord(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertTutoringSession(item: TutoringSession): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertTutoringSession(stamped)
-        return firestoreRepo.upsertTutoringSession(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertTutoringSession(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteTutoringSession(id: String): Result<Unit> {
         dao.deleteTutoringSession(id)
-        return firestoreRepo.deleteTutoringSession(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteTutoringSession(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertRevisionBlock(item: RevisionBlock): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertRevisionBlock(stamped)
-        return firestoreRepo.upsertRevisionBlock(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertRevisionBlock(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteRevisionBlock(id: String): Result<Unit> {
         dao.deleteRevisionBlock(id)
-        return firestoreRepo.deleteRevisionBlock(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteRevisionBlock(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertHabitLog(item: HabitLog): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertHabitLog(stamped)
-        return firestoreRepo.upsertHabitLog(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertHabitLog(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteHabitLog(date: String): Result<Unit> {
         dao.deleteHabitLog(date)
-        return firestoreRepo.deleteHabitLog(currentUserId, date)
+        return if (isCloudActive) firestoreRepo.deleteHabitLog(currentUserId, date) else Result.success(Unit)
     }
 
     suspend fun upsertMediaItem(item: MediaItem): Result<Unit> {
         val stamped = item.copy(updatedAt = System.currentTimeMillis())
         dao.upsertMediaItem(stamped)
-        return firestoreRepo.upsertMediaItem(currentUserId, stamped)
+        return if (isCloudActive) firestoreRepo.upsertMediaItem(currentUserId, stamped) else Result.success(Unit)
     }
 
     suspend fun deleteMediaItem(id: String): Result<Unit> {
         dao.deleteMediaItem(id)
-        return firestoreRepo.deleteMediaItem(currentUserId, id)
+        return if (isCloudActive) firestoreRepo.deleteMediaItem(currentUserId, id) else Result.success(Unit)
+    }
+
+    suspend fun upsertCustomTrackerTable(item: CustomTrackerTable): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertCustomTrackerTable(stamped)
+        return if (isCloudActive) firestoreRepo.upsertCustomTrackerTable(currentUserId, stamped) else Result.success(Unit)
+    }
+
+    suspend fun deleteCustomTrackerTableAndRows(tableId: String): Result<Unit> {
+        val rows = dao.getCustomTrackerRowsForTableOnce(tableId)
+        dao.deleteRowsForTable(tableId)
+        dao.deleteCustomTrackerTable(tableId)
+        if (isCloudActive) {
+            rows.forEach { firestoreRepo.deleteCustomTrackerRow(currentUserId, it.id) }
+            return firestoreRepo.deleteCustomTrackerTable(currentUserId, tableId)
+        }
+        return Result.success(Unit)
+    }
+
+    suspend fun upsertCustomTrackerRow(item: CustomTrackerRow): Result<Unit> {
+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        dao.upsertCustomTrackerRow(stamped)
+        return if (isCloudActive) firestoreRepo.upsertCustomTrackerRow(currentUserId, stamped) else Result.success(Unit)
+    }
+
+    suspend fun deleteCustomTrackerRow(id: String): Result<Unit> {
+        dao.deleteCustomTrackerRow(id)
+        return if (isCloudActive) firestoreRepo.deleteCustomTrackerRow(currentUserId, id) else Result.success(Unit)
     }
 
     suspend fun upsertReport(item: GeneratedReport) = dao.upsertReport(item)

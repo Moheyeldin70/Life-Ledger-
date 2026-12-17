@@ -12,6 +12,9 @@
         "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"], "description": "Preferred theme." },
         "yenToEgpRate": { "type": "number", "description": "Default JPY to EGP exchange rate." },
         "targetWeightKg": { "type": "number", "description": "Target body weight in kg." },
+        "defaultCurrency": { "type": "string", "description": "Preferred default currency code or symbol." },
+        "customHabitTypesJson": { "type": "string", "description": "JSON array of custom habit/impulse categories." },
+        "hiddenBuiltinTrackersJson": { "type": "string", "description": "JSON array of hidden built-in tracker IDs." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
       },
@@ -60,7 +63,7 @@
     },
     "JapanExpenseDoc": {
       "title": "JapanExpenseDoc",
-      "description": "Dual-currency Japan trip expense item.",
+      "description": "Dual-currency trip expense item.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -70,8 +73,10 @@
         "quantity": { "type": "integer" },
         "unitPriceYen": { "type": "number" },
         "exchangeRateEgpPerYen": { "type": "number" },
-        "locationScope": { "type": "string", "enum": ["JAPAN", "EGYPT"] },
+        "locationScope": { "type": "string" },
         "category": { "type": "string" },
+        "primaryCurrency": { "type": "string" },
+        "secondaryCurrency": { "type": "string" },
         "notes": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -90,6 +95,7 @@
         "partyOrItem": { "type": "string" },
         "category": { "type": "string" },
         "amount": { "type": "number" },
+        "currency": { "type": "string" },
         "notes": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -109,6 +115,7 @@
         "percentage": { "type": "number" },
         "categoryKey": { "type": "string" },
         "colorHex": { "type": "integer" },
+        "currency": { "type": "string" },
         "sortOrder": { "type": "integer" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -153,6 +160,7 @@
         "freeBlock": { "type": "boolean" },
         "status": { "type": "string", "enum": ["UPCOMING", "COMPLETED", "CANCELLED"] },
         "feeAmount": { "type": "number" },
+        "currency": { "type": "string" },
         "notes": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -187,6 +195,9 @@
         "userId": { "type": "string" },
         "date": { "type": "string" },
         "status": { "type": "string", "enum": ["CLEAN", "RELAPSE"] },
+        "timeStr": { "type": "string" },
+        "habitType": { "type": "string" },
+        "sourceOrWebsite": { "type": "string" },
         "reflectionNote": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -206,12 +217,52 @@
         "completedEpisodes": { "type": "integer" },
         "totalEpisodes": { "type": "integer" },
         "rating": { "type": "integer" },
+        "startDate": { "type": "string" },
+        "finishDate": { "type": "string" },
         "notes": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "mediaType", "status", "completedEpisodes", "totalEpisodes", "rating", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "CustomTrackerTableDoc": {
+      "title": "CustomTrackerTableDoc",
+      "description": "User-defined custom tracker or template table schema.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "templateKey": { "type": "string" },
+        "viewMode": { "type": "string", "enum": ["CARDS", "TABLE", "GRID", "SCHEDULE", "CHART"] },
+        "columnsJson": { "type": "string" },
+        "accentColorHex": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "description", "templateKey", "viewMode", "columnsJson", "accentColorHex", "sortOrder", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "CustomTrackerRowDoc": {
+      "title": "CustomTrackerRowDoc",
+      "description": "Row inside a user-defined custom tracker table.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tableId": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "dateOrGroup": { "type": "string" },
+        "cellsJson": { "type": "string" },
+        "numericValue": { "type": "number" },
+        "checked": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tableId", "sortOrder", "dateOrGroup", "cellsJson", "numericValue", "checked", "notes", "updatedAtMillis", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -258,6 +309,14 @@
     "/users/{userId}/mediaItems/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaItemDoc" },
       "description": "User's private media tracker items."
+    },
+    "/users/{userId}/customTrackerTables/{tableId}": {
+      "schema": { "$ref": "#/entities/CustomTrackerTableDoc" },
+      "description": "User's custom tracker table definitions."
+    },
+    "/users/{userId}/customTrackerRows/{rowId}": {
+      "schema": { "$ref": "#/entities/CustomTrackerRowDoc" },
+      "description": "Rows for user's custom tracker tables."
     }
   }
 }

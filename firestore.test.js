@@ -358,8 +358,11 @@ test("All tracker subcollections accept valid Kotlin-mirrored create/update and 
     userDoc.collection("habitLogs").doc("2026-12-16").set({
       userId: ALICE_UID,
       date: "2026-12-16",
-      status: "CLEAN",
-      reflectionNote: "Focused",
+      status: "RELAPSE",
+      timeStr: "13:15",
+      habitType: "Hentai",
+      sourceOrWebsite: "example.com",
+      reflectionNote: "Note",
       updatedAtMillis: millis,
       createdAt: now,
       updatedAt: now,
@@ -373,8 +376,42 @@ test("All tracker subcollections accept valid Kotlin-mirrored create/update and 
       mediaType: "Anime",
       status: "WATCHING",
       completedEpisodes: 10,
-      totalEpisodes: 28,
+      totalEpisodes: 0,
       rating: 10,
+      startDate: "2026-10-01",
+      finishDate: "",
+      notes: "",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("customTrackerTables").doc("ct_1").set({
+      userId: ALICE_UID,
+      title: "My Custom Ledger",
+      description: "Flexible sheet",
+      templateKey: "CUSTOM",
+      viewMode: "TABLE",
+      columnsJson: "[{\"key\":\"item\",\"label\":\"Item\",\"type\":\"TEXT\"}]",
+      accentColorHex: 0xFF164E63,
+      sortOrder: 0,
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("customTrackerRows").doc("ctr_1").set({
+      userId: ALICE_UID,
+      tableId: "ct_1",
+      sortOrder: 0,
+      dateOrGroup: "2026-12-16",
+      cellsJson: "{\"item\":\"Test row\"}",
+      numericValue: 42.5,
+      checked: true,
       notes: "",
       updatedAtMillis: millis,
       createdAt: now,
@@ -394,9 +431,16 @@ test("All tracker subcollections accept valid Kotlin-mirrored create/update and 
     "revisionBlocks",
     "habitLogs",
     "mediaItems",
+    "customTrackerTables",
+    "customTrackerRows",
   ]) {
     await assertSucceeds(userDoc.collection(col).get());
   }
+
+  // Cross-user isolation on customTrackerTables
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("customTrackerTables").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("customTrackerRows").doc("ctr_1").delete());
 
   // Habit log ID must match date
   await assertFails(

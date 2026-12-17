@@ -3,6 +3,8 @@ package com.example.data.remote
 import androidx.annotation.Keep
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
@@ -11,6 +13,7 @@ import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.model.TutoringSession
+import com.example.data.prefs.UserSettings
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
@@ -28,6 +31,9 @@ data class UserProfileDoc(
     val themeMode: String = "SYSTEM",
     val yenToEgpRate: Double = 0.33,
     val targetWeightKg: Double = 70.0,
+    val defaultCurrency: String = "EGP",
+    val customHabitTypesJson: String = UserSettings.DEFAULT_CUSTOM_HABIT_TYPES_JSON,
+    val hiddenBuiltinTrackersJson: String = "[]",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -109,6 +115,8 @@ data class JapanExpenseDoc(
     val exchangeRateEgpPerYen: Double = 0.33,
     val locationScope: String = "JAPAN",
     val category: String = "Apparel",
+    val primaryCurrency: String = "JPY",
+    val secondaryCurrency: String = "EGP",
     val notes: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -124,6 +132,8 @@ data class JapanExpenseDoc(
         exchangeRateEgpPerYen = exchangeRateEgpPerYen,
         locationScope = locationScope,
         category = category,
+        primaryCurrency = primaryCurrency.ifBlank { "JPY" },
+        secondaryCurrency = secondaryCurrency.ifBlank { "EGP" },
         notes = notes,
         updatedAt = updatedAtMillis
     )
@@ -139,6 +149,7 @@ data class CashflowEntryDoc(
     val partyOrItem: String = "",
     val category: String = "General",
     val amount: Double = 0.0,
+    val currency: String = "EGP",
     val notes: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -151,6 +162,7 @@ data class CashflowEntryDoc(
         partyOrItem = partyOrItem,
         category = category,
         amount = amount,
+        currency = currency.ifBlank { "EGP" },
         notes = notes,
         updatedAt = updatedAtMillis
     )
@@ -167,6 +179,7 @@ data class BudgetRuleDoc(
     val percentage: Double = 0.0,
     val categoryKey: String = "General",
     val colorHex: Long = 0xFF164E63,
+    val currency: String = "EGP",
     val sortOrder: Int = 0,
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -180,6 +193,7 @@ data class BudgetRuleDoc(
         percentage = percentage,
         categoryKey = categoryKey,
         colorHex = colorHex,
+        currency = currency.ifBlank { "EGP" },
         sortOrder = sortOrder,
         updatedAt = updatedAtMillis
     )
@@ -191,15 +205,15 @@ data class FitnessRecordDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
     val date: String = "",
-    val heightCm: Double = 175.0,
-    val weightKg: Double = 70.0,
-    val bodyType: String = "Balanced",
-    val bodyFatPercent: Double = 18.0,
-    val waterPercent: Double = 58.0,
-    val musclePercent: Double = 40.0,
-    val boneDensityKg: Double = 3.0,
-    val visceralFat: Double = 6.0,
-    val bmrKcal: Int = 1700,
+    val heightCm: Double = 0.0,
+    val weightKg: Double = 0.0,
+    val bodyType: String = "",
+    val bodyFatPercent: Double = 0.0,
+    val waterPercent: Double = 0.0,
+    val musclePercent: Double = 0.0,
+    val boneDensityKg: Double = 0.0,
+    val visceralFat: Double = 0.0,
+    val bmrKcal: Int = 0,
     val notes: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -231,10 +245,11 @@ data class TutoringSessionDoc(
     val startTime: String = "",
     val endTime: String = "",
     val studentName: String = "",
-    val subject: String = "General",
+    val subject: String = "",
     val freeBlock: Boolean = false,
     val status: String = "UPCOMING",
     val feeAmount: Double = 0.0,
+    val currency: String = "EGP",
     val notes: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -250,6 +265,7 @@ data class TutoringSessionDoc(
         isFreeBlock = freeBlock,
         status = status,
         feeAmount = feeAmount,
+        currency = currency.ifBlank { "EGP" },
         notes = notes,
         updatedAt = updatedAtMillis
     )
@@ -291,6 +307,9 @@ data class HabitLogDoc(
     val userId: String = "",
     val date: String = "",
     val status: String = "CLEAN",
+    val timeStr: String = "",
+    val habitType: String = "",
+    val sourceOrWebsite: String = "",
     val reflectionNote: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -299,6 +318,9 @@ data class HabitLogDoc(
     fun toEntity() = HabitLog(
         date = date.ifBlank { id },
         status = status,
+        timeStr = timeStr,
+        habitType = habitType,
+        sourceOrWebsite = sourceOrWebsite,
         reflectionNote = reflectionNote,
         updatedAt = updatedAtMillis
     )
@@ -313,8 +335,10 @@ data class MediaItemDoc(
     val mediaType: String = "Anime",
     val status: String = "COMPLETED",
     val completedEpisodes: Int = 0,
-    val totalEpisodes: Int = 12,
-    val rating: Int = 8,
+    val totalEpisodes: Int = 0,
+    val rating: Int = 0,
+    val startDate: String = "",
+    val finishDate: String = "",
     val notes: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -328,6 +352,66 @@ data class MediaItemDoc(
         completedEpisodes = completedEpisodes,
         totalEpisodes = totalEpisodes,
         rating = rating,
+        startDate = startDate,
+        finishDate = finishDate,
+        notes = notes,
+        updatedAt = updatedAtMillis
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomTrackerTableDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val templateKey: String = "CUSTOM",
+    val viewMode: String = "CARDS",
+    val columnsJson: String = "[]",
+    val accentColorHex: Long = 0xFF164E63,
+    val sortOrder: Int = 0,
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity() = CustomTrackerTable(
+        id = id,
+        title = title,
+        description = description,
+        templateKey = templateKey,
+        viewMode = viewMode,
+        columnsJson = columnsJson,
+        accentColorHex = accentColorHex,
+        sortOrder = sortOrder,
+        updatedAt = updatedAtMillis
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomTrackerRowDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val tableId: String = "",
+    val sortOrder: Int = 0,
+    val dateOrGroup: String = "",
+    val cellsJson: String = "{}",
+    val numericValue: Double = 0.0,
+    val checked: Boolean = false,
+    val notes: String = "",
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity() = CustomTrackerRow(
+        id = id,
+        tableId = tableId,
+        sortOrder = sortOrder,
+        dateOrGroup = dateOrGroup,
+        cellsJson = cellsJson,
+        numericValue = numericValue,
+        checked = checked,
         notes = notes,
         updatedAt = updatedAtMillis
     )
@@ -379,9 +463,11 @@ internal fun JapanExpense.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "productName" to productName.trim().take(200),
     "quantity" to quantity.coerceIn(1, 10000),
     "unitPriceYen" to unitPriceYen.coerceIn(0.0, 100000000.0),
-    "exchangeRateEgpPerYen" to exchangeRateEgpPerYen.coerceIn(0.0001, 1000.0),
-    "locationScope" to if (locationScope in listOf("JAPAN", "EGYPT")) locationScope else "JAPAN",
+    "exchangeRateEgpPerYen" to exchangeRateEgpPerYen.coerceIn(0.0001, 10000.0),
+    "locationScope" to locationScope.trim().ifBlank { "JAPAN" }.take(40),
     "category" to category.trim().take(80),
+    "primaryCurrency" to primaryCurrency.trim().ifBlank { "JPY" }.take(24),
+    "secondaryCurrency" to secondaryCurrency.trim().ifBlank { "EGP" }.take(24),
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -398,7 +484,8 @@ internal fun CashflowEntry.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "type" to if (type in listOf("INCOME", "EXPENSE")) type else "EXPENSE",
     "partyOrItem" to partyOrItem.trim().take(200),
     "category" to category.trim().take(80),
-    "amount" to amount.coerceIn(0.01, 1000000000.0),
+    "amount" to amount.coerceIn(0.0, 1000000000.0),
+    "currency" to currency.trim().ifBlank { "EGP" }.take(24),
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -414,9 +501,10 @@ internal fun BudgetRule.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "name" to name.trim().take(120),
     "nameAr" to nameAr.trim().take(120),
     "nameJa" to nameJa.trim().take(120),
-    "percentage" to percentage.coerceIn(0.0, 100.0),
+    "percentage" to percentage.coerceIn(0.0, 1000.0),
     "categoryKey" to categoryKey.trim().take(80),
     "colorHex" to colorHex,
+    "currency" to currency.trim().ifBlank { "EGP" }.take(24),
     "sortOrder" to sortOrder.coerceIn(0, 1000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -430,15 +518,15 @@ internal fun BudgetRule.toFirestoreCreateMap(userId: String): Map<String, Any> =
 
 internal fun FitnessRecord.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "date" to date.trim().take(32),
-    "heightCm" to heightCm.coerceIn(50.0, 300.0),
-    "weightKg" to weightKg.coerceIn(20.0, 500.0),
+    "heightCm" to heightCm.coerceIn(0.0, 300.0),
+    "weightKg" to weightKg.coerceIn(0.0, 500.0),
     "bodyType" to bodyType.trim().take(80),
-    "bodyFatPercent" to bodyFatPercent.coerceIn(1.0, 80.0),
-    "waterPercent" to waterPercent.coerceIn(10.0, 90.0),
-    "musclePercent" to musclePercent.coerceIn(5.0, 80.0),
-    "boneDensityKg" to boneDensityKg.coerceIn(0.5, 15.0),
-    "visceralFat" to visceralFat.coerceIn(1.0, 60.0),
-    "bmrKcal" to bmrKcal.coerceIn(400, 10000),
+    "bodyFatPercent" to bodyFatPercent.coerceIn(0.0, 80.0),
+    "waterPercent" to waterPercent.coerceIn(0.0, 90.0),
+    "musclePercent" to musclePercent.coerceIn(0.0, 80.0),
+    "boneDensityKg" to boneDensityKg.coerceIn(0.0, 15.0),
+    "visceralFat" to visceralFat.coerceIn(0.0, 60.0),
+    "bmrKcal" to bmrKcal.coerceIn(0, 10000),
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -459,6 +547,7 @@ internal fun TutoringSession.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "freeBlock" to isFreeBlock,
     "status" to if (status in listOf("UPCOMING", "COMPLETED", "CANCELLED")) status else "UPCOMING",
     "feeAmount" to feeAmount.coerceIn(0.0, 1000000.0),
+    "currency" to currency.trim().ifBlank { "EGP" }.take(24),
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -475,7 +564,7 @@ internal fun RevisionBlock.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "dayLabel" to dayLabel.trim().take(64),
     "subject" to subject.trim().take(80),
     "topic" to topic.trim().take(300),
-    "durationMinutes" to durationMinutes.coerceIn(5, 1440),
+    "durationMinutes" to durationMinutes.coerceIn(0, 1440),
     "completed" to isCompleted,
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
@@ -491,6 +580,9 @@ internal fun RevisionBlock.toFirestoreCreateMap(userId: String): Map<String, Any
 internal fun HabitLog.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "date" to date.trim().take(32),
     "status" to if (status in listOf("CLEAN", "RELAPSE")) status else "CLEAN",
+    "timeStr" to timeStr.trim().take(32),
+    "habitType" to habitType.trim().take(120),
+    "sourceOrWebsite" to sourceOrWebsite.trim().take(200),
     "reflectionNote" to reflectionNote.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -507,14 +599,52 @@ internal fun MediaItem.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "mediaType" to mediaType.trim().take(60),
     "status" to if (status in listOf("COMPLETED", "WATCHING", "PLANNED")) status else "COMPLETED",
     "completedEpisodes" to completedEpisodes.coerceIn(0, 100000),
-    "totalEpisodes" to totalEpisodes.coerceIn(1, 100000),
+    "totalEpisodes" to totalEpisodes.coerceIn(0, 100000),
     "rating" to rating.coerceIn(0, 10),
+    "startDate" to startDate.trim().take(40),
+    "finishDate" to finishDate.trim().take(40),
     "notes" to notes.take(2000),
     "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
     "updatedAt" to FieldValue.serverTimestamp()
 )
 
 internal fun MediaItem.toFirestoreCreateMap(userId: String): Map<String, Any> =
+    toFirestoreUpdateMap() + mapOf(
+        "userId" to userId,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+
+internal fun CustomTrackerTable.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "title" to title.trim().take(160),
+    "description" to description.take(500),
+    "templateKey" to templateKey.trim().take(64),
+    "viewMode" to if (viewMode in listOf("CARDS", "TABLE", "GRID", "SCHEDULE", "CHART")) viewMode else "CARDS",
+    "columnsJson" to columnsJson.take(16000),
+    "accentColorHex" to accentColorHex,
+    "sortOrder" to sortOrder.coerceIn(0, 10000),
+    "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
+    "updatedAt" to FieldValue.serverTimestamp()
+)
+
+internal fun CustomTrackerTable.toFirestoreCreateMap(userId: String): Map<String, Any> =
+    toFirestoreUpdateMap() + mapOf(
+        "userId" to userId,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+
+internal fun CustomTrackerRow.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "tableId" to tableId.trim().take(128),
+    "sortOrder" to sortOrder.coerceIn(0, 100000),
+    "dateOrGroup" to dateOrGroup.trim().take(120),
+    "cellsJson" to cellsJson.take(20000),
+    "numericValue" to numericValue,
+    "checked" to checked,
+    "notes" to notes.take(2000),
+    "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
+    "updatedAt" to FieldValue.serverTimestamp()
+)
+
+internal fun CustomTrackerRow.toFirestoreCreateMap(userId: String): Map<String, Any> =
     toFirestoreUpdateMap() + mapOf(
         "userId" to userId,
         "createdAt" to FieldValue.serverTimestamp()

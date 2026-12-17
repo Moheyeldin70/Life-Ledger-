@@ -26,6 +26,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.TutoringSession
@@ -48,6 +50,9 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -57,9 +62,12 @@ import com.example.ui.theme.WarmAmberSecondary
 fun TutoringScreen(
     state: LifeLedgerUiState,
     onUpsert: (TutoringSession) -> Unit,
-    onDelete: (TutoringSession) -> Unit
+    onDelete: (TutoringSession) -> Unit,
+    onLoadTemplate: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val fallbackCur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var selectedDay by remember { mutableIntStateOf(-1) } // -1 = All
     var editingSession by remember { mutableStateOf<TutoringSession?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -96,6 +104,14 @@ fun TutoringScreen(
             }
 
             item {
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.SCHEDULE),
+                    onSelectMode = { viewMode = it }
+                )
+            }
+
+            item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = selectedDay == -1, onClick = { selectedDay = -1 }, label = { Text(strings.allFilter) })
                     strings.dayNamesShort.forEachIndexed { idx, label ->
@@ -106,10 +122,69 @@ fun TutoringScreen(
 
             if (filtered.isEmpty()) {
                 item { EmptyStateCard(strings.emptyStateMessage) }
+                if (state.tutoringSessions.isEmpty()) {
+                    item {
+                        OutlinedButton(
+                            onClick = onLoadTemplate,
+                            modifier = Modifier.fillMaxWidth().testTag("load_tutoring_template_button")
+                        ) {
+                            Text(strings.loadTemplateButton)
+                        }
+                    }
+                }
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf("Day", "Time", "Student / Block", "Subject", "Fee", "Status"),
+                        rows = filtered.map { s ->
+                            val dayName = strings.dayNamesShort.getOrElse(s.dayOfWeek) { "D${s.dayOfWeek}" }
+                            val feeLabel = if (s.isFreeBlock || s.feeAmount <= 0) "-" else "${s.feeAmount.toInt()} ${s.currency.ifBlank { fallbackCur }}"
+                            listOf(
+                                dayName,
+                                "${s.startTime}-${s.endTime}",
+                                if (s.isFreeBlock) strings.freeTimeSlot else s.studentName,
+                                s.subject,
+                                feeLabel,
+                                s.status
+                            )
+                        },
+                        onRowClick = { idx ->
+                            filtered.getOrNull(idx)?.let { editingSession = it; showDialog = true }
+                        }
+                    )
+                }
+            } else if (viewMode == TrackerViewMode.SCHEDULE) {
+                val grouped = filtered.groupBy { it.dayOfWeek }.toSortedMap()
+                items(grouped.keys.toList(), key = { it }) { dayIdx ->
+                    val dayName = strings.dayNamesShort.getOrElse(dayIdx) { "Day $dayIdx" }
+                    val daySessions = grouped[dayIdx].orEmpty()
+                    SectionCard {
+                        Text(dayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(6.dp))
+                        daySessions.forEach { s ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${s.startTime}–${s.endTime}", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = if (s.isFreeBlock) strings.freeTimeSlot else listOf(s.studentName, s.subject).filter { it.isNotBlank() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+                                )
+                                IconButton(onClick = { editingSession = s; showDialog = true }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 items(filtered, key = { it.id }) { session ->
                     val hasConflict = state.conflictingSessionIds.contains(session.id)
                     val dayName = strings.dayNamesShort.getOrElse(session.dayOfWeek) { "" }
+                    val cur = session.currency.ifBlank { fallbackCur }
                     SectionCard(
                         containerColor = when {
                             hasConflict -> CrimsonError.copy(alpha = 0.08f)
@@ -139,8 +214,13 @@ fun TutoringScreen(
                                     text = if (session.isFreeBlock) strings.freeTimeSlot else session.studentName,
                                     style = MaterialTheme.typography.titleMedium
                                 )
+                                val subParts = buildList {
+                                    if (session.subject.isNotBlank()) add(session.subject)
+                                    add(session.status)
+                                    if (!session.isFreeBlock && session.feeAmount > 0) add("${session.feeAmount.toInt()} $cur")
+                                }
                                 Text(
-                                    text = "${session.subject} • ${session.status}" + if (!session.isFreeBlock && session.feeAmount > 0) " • ${session.feeAmount.toInt()} EGP" else "",
+                                    text = subParts.joinToString(" • "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -179,6 +259,7 @@ fun TutoringScreen(
             initial = editingSession,
             dayNames = strings.dayNamesShort,
             freeLabel = strings.freeTimeSlot,
+            defaultCurrency = fallbackCur,
             onDismiss = { showDialog = false },
             onSave = { onUpsert(it); showDialog = false }
         )
@@ -186,7 +267,7 @@ fun TutoringScreen(
 
     pendingDelete?.let { target ->
         ConfirmDeleteDialog(
-            itemName = target.studentName,
+            itemName = target.studentName.ifBlank { target.startTime },
             onConfirm = { onDelete(target); pendingDelete = null },
             onDismiss = { pendingDelete = null }
         )
@@ -199,16 +280,18 @@ private fun TutoringDialog(
     initial: TutoringSession?,
     dayNames: List<String>,
     freeLabel: String,
+    defaultCurrency: String,
     onDismiss: () -> Unit,
     onSave: (TutoringSession) -> Unit
 ) {
     val strings = LocalAppStrings.current
     var dayOfWeek by remember { mutableIntStateOf(initial?.dayOfWeek ?: 0) }
-    var startTime by remember { mutableStateOf(initial?.startTime ?: "16:00") }
-    var endTime by remember { mutableStateOf(initial?.endTime ?: "17:30") }
+    var startTime by remember { mutableStateOf(initial?.startTime ?: "") }
+    var endTime by remember { mutableStateOf(initial?.endTime ?: "") }
     var studentName by remember { mutableStateOf(initial?.studentName ?: "") }
-    var subject by remember { mutableStateOf(initial?.subject ?: "Physics") }
-    var fee by remember { mutableStateOf((initial?.feeAmount ?: 450.0).toString()) }
+    var subject by remember { mutableStateOf(initial?.subject ?: "") }
+    var fee by remember { mutableStateOf(if (initial != null && initial.feeAmount > 0) initial.feeAmount.toString() else "") }
+    var currency by remember { mutableStateOf(initial?.currency ?: defaultCurrency) }
     var isFree by remember { mutableStateOf(initial?.isFreeBlock ?: false) }
 
     AlertDialog(
@@ -231,7 +314,10 @@ private fun TutoringDialog(
                 }
                 if (!isFree) {
                     OutlinedTextField(value = studentName, onValueChange = { studentName = it }, label = { Text("Student Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = fee, onValueChange = { fee = it }, label = { Text("Fee (EGP)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = fee, onValueChange = { fee = it }, label = { Text("Fee") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.4f))
+                        OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
                 }
                 OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
@@ -244,12 +330,13 @@ private fun TutoringDialog(
                     onSave(
                         base.copy(
                             dayOfWeek = dayOfWeek,
-                            startTime = startTime.trim(),
-                            endTime = endTime.trim(),
+                            startTime = startTime.trim().ifBlank { "00:00" },
+                            endTime = endTime.trim().ifBlank { "00:00" },
                             studentName = if (isFree) freeLabel else studentName.trim(),
                             subject = subject.trim(),
                             isFreeBlock = isFree,
-                            feeAmount = if (isFree) 0.0 else (fee.toDoubleOrNull() ?: 0.0)
+                            feeAmount = if (isFree) 0.0 else (fee.toDoubleOrNull() ?: 0.0),
+                            currency = currency.trim().ifBlank { defaultCurrency }
                         )
                     )
                 }

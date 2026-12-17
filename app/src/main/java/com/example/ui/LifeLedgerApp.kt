@@ -87,8 +87,11 @@ import com.example.ui.screens.trackers.TrackersHubScreen
 import com.example.ui.theme.LifeLedgerTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppTab { HOME, TASKS, TRACKERS, REPORTS, SETTINGS }
 
@@ -114,9 +117,13 @@ fun LifeLedgerApp() {
     var isSigningIn by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Opening launch animation + silent auto sign-in attempt on cold start
+    // Opening launch animation + silent auto sign-in attempt on cold start (skipped when user chose offline mode)
     LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
+        delay(200)
+        val initialSettings = withContext(Dispatchers.IO) {
+            runCatching { settingsRepo.settings.first() }.getOrDefault(UserSettings())
+        }
+        if (!initialSettings.skippedAuthOffline && Firebase.auth.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -125,7 +132,7 @@ fun LifeLedgerApp() {
                 scope = scope
             )
         }
-        delay(1050)
+        delay(850)
         splashAnimationFinished = true
     }
 
@@ -141,17 +148,39 @@ fun LifeLedgerApp() {
             language = rootSettings.language
         ) {
             val activeUser = currentUser
-            val showAuthenticatedWorkspace = activeUser != null && splashAnimationFinished
+            val hasWorkspaceAccess = activeUser != null || rootSettings.skippedAuthOffline
+            val showWorkspace = hasWorkspaceAccess && splashAnimationFinished
+
+            val triggerGoogleSignIn: () -> Unit = {
+                authErrorMessage = null
+                isSigningIn = true
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        isSigningIn = false
+                        splashAnimationFinished = true
+                    },
+                    onAuthError = { msg ->
+                        isSigningIn = false
+                        authErrorMessage = msg
+                    },
+                    scope = scope,
+                    onAuthCancelled = {
+                        isSigningIn = false
+                    }
+                )
+            }
 
             AnimatedContent(
-                targetState = showAuthenticatedWorkspace,
+                targetState = showWorkspace,
                 transitionSpec = {
                     (fadeIn(tween(450)) + scaleIn(initialScale = 0.97f, animationSpec = tween(450)))
                         .togetherWith(fadeOut(tween(300)))
                 },
                 label = "authGateTransition"
             ) { unlocked ->
-                if (!unlocked || activeUser == null) {
+                if (!unlocked || !hasWorkspaceAccess) {
                     WelcomeAuthScreen(
                         currentLanguage = rootSettings.language,
                         isAuthenticatedPendingTransition = activeUser != null,
@@ -160,43 +189,32 @@ fun LifeLedgerApp() {
                         onSelectLanguage = { lang ->
                             scope.launch { settingsRepo.setLanguage(lang) }
                         },
-                        onSignInGoogle = {
-                            authErrorMessage = null
-                            isSigningIn = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    splashAnimationFinished = true
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    authErrorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                }
-                            )
+                        onSignInGoogle = triggerGoogleSignIn,
+                        onSkipSignIn = {
+                            scope.launch {
+                                settingsRepo.setSkippedAuthOffline(true)
+                                splashAnimationFinished = true
+                            }
                         }
                     )
                 } else {
-                    key(activeUser.uid) {
+                    val sessionKey = activeUser?.uid ?: "offline"
+                    key(sessionKey) {
                         val databaseId = remember(context) {
                             context.applicationContext.getString(R.string.firestore_database_id)
                         }
                         val viewModel: LifeLedgerViewModel = viewModel(
-                            key = activeUser.uid,
+                            key = sessionKey,
                             factory = LifeLedgerViewModel.provideFactory(
                                 databaseId = databaseId,
-                                currentUserId = activeUser.uid,
-                                userEmail = activeUser.email.orEmpty(),
-                                userDisplayName = activeUser.displayName.orEmpty()
+                                currentUserId = activeUser?.uid.orEmpty(),
+                                userEmail = activeUser?.email.orEmpty(),
+                                userDisplayName = activeUser?.displayName.orEmpty()
                             )
                         )
                         MainWorkspaceScreen(
                             viewModel = viewModel,
+                            onConnectGoogle = triggerGoogleSignIn,
                             onSignOut = {
                                 signOutGoogleAccount(
                                     credentialManager = credentialManager,
@@ -220,6 +238,7 @@ fun LifeLedgerApp() {
 @Composable
 private fun MainWorkspaceScreen(
     viewModel: LifeLedgerViewModel,
+    onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -227,6 +246,7 @@ private fun MainWorkspaceScreen(
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var activeTracker by remember { mutableStateOf(TrackerRoute.HUB) }
+    var selectedCustomTableId by remember { mutableStateOf<String?>(null) }
     var quickAddTask by remember { mutableStateOf(false) }
     var quickAddExpense by remember { mutableStateOf(false) }
     var quickAddFitness by remember { mutableStateOf(false) }
@@ -406,13 +426,21 @@ private fun MainWorkspaceScreen(
                             AppTab.TRACKERS -> TrackersHubScreen(
                                 state = state,
                                 activeTracker = activeTracker,
+                                selectedCustomTableId = selectedCustomTableId,
                                 openAddExpenseInitially = quickAddExpense,
                                 openAddFitnessInitially = quickAddFitness,
                                 onConsumedQuickDialog = {
                                     quickAddExpense = false
                                     quickAddFitness = false
                                 },
-                                onSelectTracker = { activeTracker = it },
+                                onSelectTracker = {
+                                    activeTracker = it
+                                    if (it != TrackerRoute.CUSTOM) selectedCustomTableId = null
+                                },
+                                onSelectCustomTable = { tableId ->
+                                    selectedCustomTableId = tableId
+                                    activeTracker = TrackerRoute.CUSTOM
+                                },
                                 viewModel = viewModel
                             )
 
@@ -428,6 +456,8 @@ private fun MainWorkspaceScreen(
                                 onUpdateLanguage = viewModel::setLanguage,
                                 onUpdateTheme = viewModel::setThemeMode,
                                 onUpdateHabitPin = viewModel::setHabitPinCode,
+                                onUpdateDefaultCurrency = viewModel::setDefaultCurrency,
+                                onConnectGoogle = onConnectGoogle,
                                 onSignOutGoogle = onSignOut,
                                 onSyncNow = viewModel::syncNow,
                                 onBuildJsonExport = viewModel::buildJsonExport,

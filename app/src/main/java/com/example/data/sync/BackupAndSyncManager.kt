@@ -4,6 +4,8 @@ import android.content.Context
 import com.example.data.local.LifeLedgerDao
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
@@ -35,11 +37,12 @@ class BackupAndSyncManager(
 
     suspend fun exportAllToJson(settings: UserSettings): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        root.put("schemaVersion", 1)
+        root.put("schemaVersion", 2)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("exportedAtIso", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
         root.put("userName", settings.userName)
         root.put("accountEmail", settings.googleAccountEmail)
+        root.put("defaultCurrency", settings.defaultCurrency)
 
         root.put("todos", JSONArray().apply {
             dao.getAllTodosOnce().forEach { t ->
@@ -88,6 +91,8 @@ class BackupAndSyncManager(
                     put("exchangeRateEgpPerYen", j.exchangeRateEgpPerYen)
                     put("locationScope", j.locationScope)
                     put("category", j.category)
+                    put("primaryCurrency", j.primaryCurrency)
+                    put("secondaryCurrency", j.secondaryCurrency)
                     put("notes", j.notes)
                     put("updatedAt", j.updatedAt)
                 })
@@ -103,6 +108,7 @@ class BackupAndSyncManager(
                     put("partyOrItem", c.partyOrItem)
                     put("category", c.category)
                     put("amount", c.amount)
+                    put("currency", c.currency)
                     put("notes", c.notes)
                     put("updatedAt", c.updatedAt)
                 })
@@ -119,6 +125,7 @@ class BackupAndSyncManager(
                     put("percentage", b.percentage)
                     put("categoryKey", b.categoryKey)
                     put("colorHex", b.colorHex)
+                    put("currency", b.currency)
                     put("sortOrder", b.sortOrder)
                     put("updatedAt", b.updatedAt)
                 })
@@ -157,6 +164,7 @@ class BackupAndSyncManager(
                     put("isFreeBlock", t.isFreeBlock)
                     put("status", t.status)
                     put("feeAmount", t.feeAmount)
+                    put("currency", t.currency)
                     put("notes", t.notes)
                     put("updatedAt", t.updatedAt)
                 })
@@ -184,6 +192,9 @@ class BackupAndSyncManager(
                 put(JSONObject().apply {
                     put("date", h.date)
                     put("status", h.status)
+                    put("timeStr", h.timeStr)
+                    put("habitType", h.habitType)
+                    put("sourceOrWebsite", h.sourceOrWebsite)
                     put("reflectionNote", h.reflectionNote)
                     put("updatedAt", h.updatedAt)
                 })
@@ -200,8 +211,42 @@ class BackupAndSyncManager(
                     put("completedEpisodes", m.completedEpisodes)
                     put("totalEpisodes", m.totalEpisodes)
                     put("rating", m.rating)
+                    put("startDate", m.startDate)
+                    put("finishDate", m.finishDate)
                     put("notes", m.notes)
                     put("updatedAt", m.updatedAt)
+                })
+            }
+        })
+
+        root.put("customTrackerTables", JSONArray().apply {
+            dao.getAllCustomTrackerTablesOnce().forEach { t ->
+                put(JSONObject().apply {
+                    put("id", t.id)
+                    put("title", t.title)
+                    put("description", t.description)
+                    put("templateKey", t.templateKey)
+                    put("viewMode", t.viewMode)
+                    put("columnsJson", t.columnsJson)
+                    put("accentColorHex", t.accentColorHex)
+                    put("sortOrder", t.sortOrder)
+                    put("updatedAt", t.updatedAt)
+                })
+            }
+        })
+
+        root.put("customTrackerRows", JSONArray().apply {
+            dao.getAllCustomTrackerRowsOnce().forEach { r ->
+                put(JSONObject().apply {
+                    put("id", r.id)
+                    put("tableId", r.tableId)
+                    put("sortOrder", r.sortOrder)
+                    put("dateOrGroup", r.dateOrGroup)
+                    put("cellsJson", r.cellsJson)
+                    put("numericValue", r.numericValue)
+                    put("checked", r.checked)
+                    put("notes", r.notes)
+                    put("updatedAt", r.updatedAt)
                 })
             }
         })
@@ -289,6 +334,8 @@ class BackupAndSyncManager(
                     exchangeRateEgpPerYen = o.optDouble("exchangeRateEgpPerYen", 0.33),
                     locationScope = o.optString("locationScope", "JAPAN"),
                     category = o.optString("category", "General"),
+                    primaryCurrency = o.optString("primaryCurrency", "JPY"),
+                    secondaryCurrency = o.optString("secondaryCurrency", "EGP"),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -305,6 +352,7 @@ class BackupAndSyncManager(
                     partyOrItem = o.getString("partyOrItem"),
                     category = o.optString("category", "General"),
                     amount = o.getDouble("amount"),
+                    currency = o.optString("currency", "EGP"),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -322,6 +370,7 @@ class BackupAndSyncManager(
                     percentage = o.getDouble("percentage"),
                     categoryKey = o.optString("categoryKey", "General"),
                     colorHex = o.optLong("colorHex", 0xFF164E63),
+                    currency = o.optString("currency", "EGP"),
                     sortOrder = o.optInt("sortOrder", 0),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -334,15 +383,15 @@ class BackupAndSyncManager(
                 val item = FitnessRecord(
                     id = o.getString("id"),
                     date = o.getString("date"),
-                    heightCm = o.optDouble("heightCm", 175.0),
+                    heightCm = o.optDouble("heightCm", 0.0),
                     weightKg = o.getDouble("weightKg"),
-                    bodyType = o.optString("bodyType", "Balanced"),
-                    bodyFatPercent = o.optDouble("bodyFatPercent", 18.0),
-                    waterPercent = o.optDouble("waterPercent", 58.0),
-                    musclePercent = o.optDouble("musclePercent", 40.0),
-                    boneDensityKg = o.optDouble("boneDensityKg", 3.0),
-                    visceralFat = o.optDouble("visceralFat", 6.0),
-                    bmrKcal = o.optInt("bmrKcal", 1700),
+                    bodyType = o.optString("bodyType", ""),
+                    bodyFatPercent = o.optDouble("bodyFatPercent", 0.0),
+                    waterPercent = o.optDouble("waterPercent", 0.0),
+                    musclePercent = o.optDouble("musclePercent", 0.0),
+                    boneDensityKg = o.optDouble("boneDensityKg", 0.0),
+                    visceralFat = o.optDouble("visceralFat", 0.0),
+                    bmrKcal = o.optInt("bmrKcal", 0),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -357,11 +406,12 @@ class BackupAndSyncManager(
                     dayOfWeek = o.optInt("dayOfWeek", 0),
                     startTime = o.optString("startTime", "16:00"),
                     endTime = o.optString("endTime", "17:00"),
-                    studentName = o.getString("studentName"),
-                    subject = o.optString("subject", "General"),
+                    studentName = o.optString("studentName", ""),
+                    subject = o.optString("subject", ""),
                     isFreeBlock = o.optBoolean("isFreeBlock", false),
                     status = o.optString("status", "UPCOMING"),
                     feeAmount = o.optDouble("feeAmount", 0.0),
+                    currency = o.optString("currency", "EGP"),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -374,8 +424,8 @@ class BackupAndSyncManager(
                 val item = RevisionBlock(
                     id = o.getString("id"),
                     date = o.getString("date"),
-                    dayLabel = o.optString("dayLabel", "Day 1"),
-                    subject = o.optString("subject", "Mathematics"),
+                    dayLabel = o.optString("dayLabel", ""),
+                    subject = o.optString("subject", ""),
                     topic = o.optString("topic", ""),
                     durationMinutes = o.optInt("durationMinutes", 60),
                     isCompleted = o.optBoolean("isCompleted", false),
@@ -391,6 +441,9 @@ class BackupAndSyncManager(
                 val item = HabitLog(
                     date = o.getString("date"),
                     status = o.getString("status"),
+                    timeStr = o.optString("timeStr", ""),
+                    habitType = o.optString("habitType", ""),
+                    sourceOrWebsite = o.optString("sourceOrWebsite", ""),
                     reflectionNote = o.optString("reflectionNote", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
@@ -406,14 +459,50 @@ class BackupAndSyncManager(
                     mediaType = o.optString("mediaType", "Anime"),
                     status = o.optString("status", "COMPLETED"),
                     completedEpisodes = o.optInt("completedEpisodes", 0),
-                    totalEpisodes = o.optInt("totalEpisodes", 12),
-                    rating = o.optInt("rating", 8),
+                    totalEpisodes = o.optInt("totalEpisodes", 0),
+                    rating = o.optInt("rating", 0),
+                    startDate = o.optString("startDate", ""),
+                    finishDate = o.optString("finishDate", ""),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", 0L)
                 )
                 item.id to (item.updatedAt to item)
             }
             if (mergedMed.isNotEmpty()) dao.upsertMediaItems(mergedMed)
+
+            val customTableMap = dao.getAllCustomTrackerTablesOnce().associate { it.id to (it.updatedAt to it) }
+            val mergedCustomTables = mergeList("customTrackerTables", customTableMap) { o ->
+                val item = CustomTrackerTable(
+                    id = o.getString("id"),
+                    title = o.getString("title"),
+                    description = o.optString("description", ""),
+                    templateKey = o.optString("templateKey", "CUSTOM"),
+                    viewMode = o.optString("viewMode", "CARDS"),
+                    columnsJson = o.optString("columnsJson", "[]"),
+                    accentColorHex = o.optLong("accentColorHex", 0xFF164E63),
+                    sortOrder = o.optInt("sortOrder", 0),
+                    updatedAt = o.optLong("updatedAt", 0L)
+                )
+                item.id to (item.updatedAt to item)
+            }
+            if (mergedCustomTables.isNotEmpty()) dao.upsertCustomTrackerTables(mergedCustomTables)
+
+            val customRowMap = dao.getAllCustomTrackerRowsOnce().associate { it.id to (it.updatedAt to it) }
+            val mergedCustomRows = mergeList("customTrackerRows", customRowMap) { o ->
+                val item = CustomTrackerRow(
+                    id = o.getString("id"),
+                    tableId = o.getString("tableId"),
+                    sortOrder = o.optInt("sortOrder", 0),
+                    dateOrGroup = o.optString("dateOrGroup", ""),
+                    cellsJson = o.optString("cellsJson", "{}"),
+                    numericValue = o.optDouble("numericValue", 0.0),
+                    checked = o.optBoolean("checked", false),
+                    notes = o.optString("notes", ""),
+                    updatedAt = o.optLong("updatedAt", 0L)
+                )
+                item.id to (item.updatedAt to item)
+            }
+            if (mergedCustomRows.isNotEmpty()) dao.upsertCustomTrackerRows(mergedCustomRows)
 
             Result.success(MergeStats(updated, keptLocal, System.currentTimeMillis()))
         } catch (e: Exception) {
@@ -458,15 +547,15 @@ class BackupAndSyncManager(
         }
 
         sb.appendLine("\n# SECTION: CASHFLOW")
-        sb.appendLine("id,date,type,partyOrItem,category,amount,notes")
+        sb.appendLine("id,date,type,partyOrItem,category,amount,currency,notes")
         dao.getAllCashflowOnce().forEach {
-            sb.appendLine("${esc(it.id)},${esc(it.date)},${esc(it.type)},${esc(it.partyOrItem)},${esc(it.category)},${it.amount},${esc(it.notes)}")
+            sb.appendLine("${esc(it.id)},${esc(it.date)},${esc(it.type)},${esc(it.partyOrItem)},${esc(it.category)},${it.amount},${esc(it.currency)},${esc(it.notes)}")
         }
 
         sb.appendLine("\n# SECTION: JAPAN_EXPENSES")
-        sb.appendLine("id,dayLabel,storeName,productName,quantity,unitPriceYen,totalYen,totalEgp,locationScope")
+        sb.appendLine("id,dayLabel,storeName,productName,quantity,unitPrice,totalPrimary,totalSecondary,primaryCurrency,secondaryCurrency,locationScope")
         dao.getAllJapanExpensesOnce().forEach {
-            sb.appendLine("${esc(it.id)},${esc(it.dayLabel)},${esc(it.storeName)},${esc(it.productName)},${it.quantity},${it.unitPriceYen},${it.totalYen},${it.totalEgp},${esc(it.locationScope)}")
+            sb.appendLine("${esc(it.id)},${esc(it.dayLabel)},${esc(it.storeName)},${esc(it.productName)},${it.quantity},${it.unitPriceYen},${it.totalYen},${it.totalEgp},${esc(it.primaryCurrency)},${esc(it.secondaryCurrency)},${esc(it.locationScope)}")
         }
 
         sb.appendLine("\n# SECTION: FITNESS")
@@ -476,9 +565,9 @@ class BackupAndSyncManager(
         }
 
         sb.appendLine("\n# SECTION: TUTORING")
-        sb.appendLine("id,dayOfWeek,startTime,endTime,studentName,subject,isFreeBlock,status,feeAmount")
+        sb.appendLine("id,dayOfWeek,startTime,endTime,studentName,subject,isFreeBlock,status,feeAmount,currency")
         dao.getAllTutoringSessionsOnce().forEach {
-            sb.appendLine("${esc(it.id)},${it.dayOfWeek},${esc(it.startTime)},${esc(it.endTime)},${esc(it.studentName)},${esc(it.subject)},${it.isFreeBlock},${esc(it.status)},${it.feeAmount}")
+            sb.appendLine("${esc(it.id)},${it.dayOfWeek},${esc(it.startTime)},${esc(it.endTime)},${esc(it.studentName)},${esc(it.subject)},${it.isFreeBlock},${esc(it.status)},${it.feeAmount},${esc(it.currency)}")
         }
 
         sb.appendLine("\n# SECTION: REVISION")
@@ -488,15 +577,22 @@ class BackupAndSyncManager(
         }
 
         sb.appendLine("\n# SECTION: HABIT_LOGS")
-        sb.appendLine("date,status,reflectionNote")
+        sb.appendLine("date,status,timeStr,habitType,sourceOrWebsite,reflectionNote")
         dao.getAllHabitLogsOnce().forEach {
-            sb.appendLine("${esc(it.date)},${esc(it.status)},${esc(it.reflectionNote)}")
+            sb.appendLine("${esc(it.date)},${esc(it.status)},${esc(it.timeStr)},${esc(it.habitType)},${esc(it.sourceOrWebsite)},${esc(it.reflectionNote)}")
         }
 
         sb.appendLine("\n# SECTION: MEDIA")
-        sb.appendLine("id,title,mediaType,status,completedEpisodes,totalEpisodes,rating,notes")
+        sb.appendLine("id,title,mediaType,status,completedEpisodes,totalEpisodes,rating,startDate,finishDate,notes")
         dao.getAllMediaItemsOnce().forEach {
-            sb.appendLine("${esc(it.id)},${esc(it.title)},${esc(it.mediaType)},${esc(it.status)},${it.completedEpisodes},${it.totalEpisodes},${it.rating},${esc(it.notes)}")
+            sb.appendLine("${esc(it.id)},${esc(it.title)},${esc(it.mediaType)},${esc(it.status)},${it.completedEpisodes},${it.totalEpisodes},${it.rating},${esc(it.startDate)},${esc(it.finishDate)},${esc(it.notes)}")
+        }
+
+        sb.appendLine("\n# SECTION: CUSTOM_TRACKERS")
+        sb.appendLine("tableId,tableTitle,rowId,dateOrGroup,cellsJson,numericValue,checked,notes")
+        val tableNames = dao.getAllCustomTrackerTablesOnce().associate { it.id to it.title }
+        dao.getAllCustomTrackerRowsOnce().forEach {
+            sb.appendLine("${esc(it.tableId)},${esc(tableNames[it.tableId] ?: "")},${esc(it.id)},${esc(it.dateOrGroup)},${esc(it.cellsJson)},${it.numericValue},${it.checked},${esc(it.notes)}")
         }
         sb.toString()
     }

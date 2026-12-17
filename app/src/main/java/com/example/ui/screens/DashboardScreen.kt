@@ -19,15 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AssistChip
@@ -206,13 +206,13 @@ fun DashboardScreen(
                     AssistChip(
                         onClick = onQuickAddExpense,
                         label = { Text(strings.addExpense) },
-                        leadingIcon = { Icon(Icons.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("quick_add_expense_chip")
                     )
                     AssistChip(
                         onClick = onQuickLogFitness,
                         label = { Text(strings.logMetric) },
-                        leadingIcon = { Icon(Icons.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("quick_log_fitness_chip")
                     )
                     AssistChip(
@@ -233,22 +233,23 @@ fun DashboardScreen(
 
         // KPI Grid (Adaptive columns)
         item {
+            val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
             val kpis = listOf(
-                Triple(strings.netBalance, "${String.format(Locale.US, "%.0f", netBalance)} EGP", "${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}"),
+                Triple(strings.netBalance, "${String.format(Locale.US, "%.0f", netBalance)} $cur", "${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}"),
                 Triple(strings.pendingTasks, "${openTodos.size}", "${state.todos.count { it.isCompleted }} / ${state.todos.size} done"),
                 Triple(strings.currentWeight, latestFit?.let { String.format(Locale.US, "%.1f kg", it.weightKg) } ?: "—", latestFit?.let { "BMI ${String.format(Locale.US, "%.1f", it.bmi)}" } ?: "No logs"),
                 Triple(strings.habitStreak, "${state.currentStreak}d", "${strings.bestStreakLabel}: ${state.bestStreak}d"),
-                Triple(strings.japanTotal, "¥${String.format(Locale.US, "%.0f", japanTotalYen)}", "${String.format(Locale.US, "%.0f", japanTotalEgp)} EGP"),
+                Triple(strings.japanTotal, String.format(Locale.US, "%.0f", japanTotalYen), "${String.format(Locale.US, "%.0f", japanTotalEgp)} $cur"),
                 Triple(strings.revisionProgress, "$revDone / ${state.revisionBlocks.size}", "${(revDone * 100 / revTotal)}%"),
                 Triple(strings.mediaCompleted, "$mediaDone", "${state.mediaItems.size} tracked")
             )
             val icons = listOf(
                 Icons.Filled.Savings,
                 Icons.Filled.AddTask,
-                Icons.Filled.DirectionsRun,
+                Icons.AutoMirrored.Filled.DirectionsRun,
                 Icons.Filled.LocalFireDepartment,
                 Icons.Filled.FlightTakeoff,
-                Icons.Filled.MenuBook,
+                Icons.AutoMirrored.Filled.MenuBook,
                 Icons.Filled.Movie
             )
             val colors = listOf(
@@ -298,8 +299,9 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(strings.cashflowLedgerTitle, style = MaterialTheme.typography.titleMedium)
+                    val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
                     Text(
-                        text = "${String.format(Locale.US, "%.0f", netBalance)} EGP",
+                        text = "${String.format(Locale.US, "%.0f", netBalance)} $cur",
                         style = MaterialTheme.typography.titleMedium,
                         color = if (netBalance >= 0) EmeraldSuccess else CrimsonError
                     )

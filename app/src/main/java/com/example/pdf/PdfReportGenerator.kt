@@ -10,8 +10,11 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.example.data.local.SeedDataProvider
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
 import com.example.data.model.HabitLog
@@ -53,7 +56,11 @@ data class ReportInputSnapshot(
     val habitLogs: List<HabitLog>,
     val mediaItems: List<MediaItem>,
     val currentStreak: Int,
-    val bestStreak: Int
+    val bestStreak: Int,
+    val defaultCurrency: String = "EGP",
+    val habitDiscreteMode: Boolean = false,
+    val customTrackerTables: List<CustomTrackerTable> = emptyList(),
+    val customTrackerRows: List<CustomTrackerRow> = emptyList()
 )
 
 class PdfReportGenerator(private val context: Context) {
@@ -94,8 +101,22 @@ class PdfReportGenerator(private val context: Context) {
         }
     }
 
-    suspend fun generate(snapshot: ReportInputSnapshot): GeneratedReport = withContext(Dispatchers.IO) {
-        val nowMillis = System.currentTimeMillis()
+    internal data class ReportPlan(
+        val reportCode: String,
+        val periodLabel: String,
+        val modeLabel: String,
+        val coveredRange: String,
+        val issueTs: String,
+        val nowMillis: Long,
+        val displayUser: String,
+        val summaryPreview: String,
+        val sections: List<PdfSection>
+    )
+
+    internal fun buildReportPlan(
+        snapshot: ReportInputSnapshot,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ReportPlan {
         val issueTs = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(nowMillis))
         val codeTs = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(nowMillis))
         val reportCode = "RPT-$codeTs"
@@ -143,33 +164,65 @@ class PdfReportGenerator(private val context: Context) {
         // Build structured sections to paginate cleanly
         val sections = mutableListOf<PdfSection>()
 
+        val displayUser = snapshot.userName.ifBlank { snapshot.strings.appTitle }
+        val cur = snapshot.defaultCurrency.ifBlank { "EGP" }
+        val customRowsByTable = snapshot.customTrackerRows.groupBy { it.tableId }
+
         // Executive KPI Callout Grid
         sections.add(
             PdfSection.KpiGrid(
                 title = if (isRtl) "ملخص المؤشرات الرئيسية" else if (snapshot.language == AppLanguage.JA) "主要指標サマリー" else "Executive KPI Summary",
                 cards = listOf(
-                    snapshot.strings.netBalance to String.format(Locale.US, "%.0f EGP", netBalance),
+                    snapshot.strings.netBalance to String.format(Locale.US, "%.0f %s", netBalance, cur),
                     snapshot.strings.pendingTasks to "$completedTodos / ${periodTodos.size}",
-                    snapshot.strings.habitStreak to "${snapshot.currentStreak}d (Best ${snapshot.bestStreak}d)",
+                    snapshot.strings.habitStreak to if (isRtl) "${snapshot.currentStreak} يوم (الأفضل ${snapshot.bestStreak})" else if (snapshot.language == AppLanguage.JA) "${snapshot.currentStreak}日 (最高 ${snapshot.bestStreak}日)" else "${snapshot.currentStreak}d (Best ${snapshot.bestStreak}d)",
                     snapshot.strings.revisionProgress to "$revDone / $revTotal",
                     snapshot.strings.currentWeight to (latestFitness?.let { String.format(Locale.US, "%.1f kg (BMI %.1f)", it.weightKg, it.bmi) } ?: "—"),
-                    snapshot.strings.japanTotal to String.format(Locale.US, "¥%.0f (%.0f EGP)", japanTotalYen, japanTotalEgp)
+                    snapshot.strings.japanTotal to String.format(Locale.US, "%.0f ¥ (%.0f %s)", japanTotalYen, japanTotalEgp, cur)
                 )
             )
         )
 
         if (snapshot.mode == ReportMode.BRIEF) {
+            val highlightLines = when (snapshot.language) {
+                AppLanguage.AR -> mutableListOf(
+                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
+                    "${snapshot.strings.todaysTasks}: $completedTodos مكتملة، ${periodTodos.count { !it.isCompleted }} قيد التنفيذ",
+                    "${snapshot.strings.trackerRevisionTitle}: إنجاز $revDone من $revTotal جلسة",
+                    "${snapshot.strings.trackerHabitTitle}: سلسلة ${snapshot.currentStreak} يوم ($cleanDaysInPeriod سجل نظيف في الفترة)",
+                    "${snapshot.strings.trackerTutoringTitle}: ${snapshot.tutoringSessions.count { !it.isFreeBlock }} حصص نشطة، ${snapshot.tutoringSessions.count { it.isFreeBlock }} فترات فراغ",
+                    "${snapshot.strings.trackerMediaTitle}: ${snapshot.mediaItems.count { it.status == "COMPLETED" }} مكتمل، ${snapshot.mediaItems.count { it.status == "WATCHING" }} قيد المتابعة"
+                )
+                AppLanguage.JA -> mutableListOf(
+                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
+                    "${snapshot.strings.todaysTasks}: 完了 $completedTodos 件、未完了 ${periodTodos.count { !it.isCompleted }} 件",
+                    "${snapshot.strings.trackerRevisionTitle}: $revDone / $revTotal 枠完了",
+                    "${snapshot.strings.trackerHabitTitle}: 継続 ${snapshot.currentStreak} 日 (期間内達成 $cleanDaysInPeriod 件)",
+                    "${snapshot.strings.trackerTutoringTitle}: 授業 ${snapshot.tutoringSessions.count { !it.isFreeBlock }} 件、空き枠 ${snapshot.tutoringSessions.count { it.isFreeBlock }} 件",
+                    "${snapshot.strings.trackerMediaTitle}: 完了 ${snapshot.mediaItems.count { it.status == "COMPLETED" }} 件、視聴中 ${snapshot.mediaItems.count { it.status == "WATCHING" }} 件"
+                )
+                AppLanguage.EN -> mutableListOf(
+                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
+                    "${snapshot.strings.todaysTasks}: $completedTodos completed, ${periodTodos.count { !it.isCompleted }} pending",
+                    "${snapshot.strings.trackerRevisionTitle}: $revDone of $revTotal blocks completed",
+                    "${snapshot.strings.trackerHabitTitle}: ${snapshot.currentStreak} clean streak ($cleanDaysInPeriod logs in period)",
+                    "${snapshot.strings.trackerTutoringTitle}: ${snapshot.tutoringSessions.count { !it.isFreeBlock }} active classes, ${snapshot.tutoringSessions.count { it.isFreeBlock }} free windows",
+                    "${snapshot.strings.trackerMediaTitle}: ${snapshot.mediaItems.count { it.status == "COMPLETED" }} completed, ${snapshot.mediaItems.count { it.status == "WATCHING" }} in progress"
+                )
+            }
+            if (snapshot.customTrackerTables.isNotEmpty()) {
+                val totalCustomRows = snapshot.customTrackerRows.size
+                val customSummary = when (snapshot.language) {
+                    AppLanguage.AR -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} جداول ($totalCustomRows صف)"
+                    AppLanguage.JA -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} 表 ($totalCustomRows 行)"
+                    AppLanguage.EN -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} tables ($totalCustomRows rows)"
+                }
+                highlightLines.add(customSummary)
+            }
             sections.add(
                 PdfSection.BulletCard(
                     title = if (isRtl) "أبرز الملاحظات التنفيذية" else if (snapshot.language == AppLanguage.JA) "エグゼクティブハイライト" else "Executive Highlights",
-                    lines = listOf(
-                        "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f", totalExpense)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f", netBalance)}",
-                        "${snapshot.strings.todaysTasks}: $completedTodos completed, ${periodTodos.count { !it.isCompleted }} pending",
-                        "${snapshot.strings.trackerRevisionTitle}: $revDone of $revTotal blocks completed",
-                        "${snapshot.strings.trackerHabitTitle}: ${snapshot.currentStreak} clean streak ($cleanDaysInPeriod logs in period)",
-                        "${snapshot.strings.trackerTutoringTitle}: ${snapshot.tutoringSessions.count { !it.isFreeBlock }} active classes, ${snapshot.tutoringSessions.count { it.isFreeBlock }} free windows",
-                        "${snapshot.strings.trackerMediaTitle}: ${snapshot.mediaItems.count { it.status == "COMPLETED" }} completed, ${snapshot.mediaItems.count { it.status == "WATCHING" }} in progress"
-                    )
+                    lines = highlightLines
                 )
             )
             val topOpen = periodTodos.filter { !it.isCompleted }.take(6)
@@ -177,7 +230,11 @@ class PdfReportGenerator(private val context: Context) {
                 sections.add(
                     PdfSection.TableSection(
                         title = if (isRtl) "أهم المهام القادمة" else if (snapshot.language == AppLanguage.JA) "優先課題リスト" else "Top Priority Open Tasks",
-                        headers = listOf("Title", "Category", "Priority", "Due"),
+                        headers = when (snapshot.language) {
+                            AppLanguage.AR -> listOf("المهمة", "التصنيف", "الأولوية", "التاريخ")
+                            AppLanguage.JA -> listOf("課題名", "分類", "優先度", "期限")
+                            AppLanguage.EN -> listOf("Title", "Category", "Priority", "Due")
+                        },
                         rows = topOpen.map { listOf(it.title, it.category, it.priority, it.dueDate.ifBlank { "-" }) }
                     )
                 )
@@ -196,11 +253,11 @@ class PdfReportGenerator(private val context: Context) {
 
             sections.add(
                 PdfSection.TableSection(
-                    title = "${snapshot.strings.budgetSplitterTitle} (Income: ${String.format(Locale.US, "%.0f EGP", totalIncome)})",
-                    headers = listOf("Allocation Rule", "Share %", "Allocated Amount (EGP)"),
+                    title = "${snapshot.strings.budgetSplitterTitle} (${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)})",
+                    headers = listOf("Allocation Rule", "Share %", "Allocated ($cur)"),
                     rows = snapshot.budgetRules.map { rule ->
                         val allocated = totalIncome * (rule.percentage / 100.0)
-                        listOf(rule.name, String.format(Locale.US, "%.1f%%", rule.percentage), String.format(Locale.US, "%.2f", allocated))
+                        listOf(rule.name, String.format(Locale.US, "%.1f%%", rule.percentage), String.format(Locale.US, "%.2f %s", allocated, rule.currency.ifBlank { cur }))
                     }
                 )
             )
@@ -210,17 +267,25 @@ class PdfReportGenerator(private val context: Context) {
                     title = snapshot.strings.cashflowLedgerTitle,
                     headers = listOf("Date", "Type", "Party / Item", "Category", "Amount"),
                     rows = periodCashflow.map {
-                        listOf(it.date, it.type, it.partyOrItem, it.category, String.format(Locale.US, "%.2f", it.amount))
+                        listOf(it.date, it.type, it.partyOrItem, it.category, String.format(Locale.US, "%.2f %s", it.amount, it.currency.ifBlank { cur }))
                     }
                 )
             )
 
             sections.add(
                 PdfSection.TableSection(
-                    title = "${snapshot.strings.trackerJapanTitle} (Japan ¥${String.format(Locale.US, "%.0f", japanInJapanYen)} | Egypt ¥${String.format(Locale.US, "%.0f", japanInEgyptYen)})",
-                    headers = listOf("Day", "Store", "Item", "Qty", "Unit ¥", "Total ¥", "Scope"),
+                    title = "${snapshot.strings.trackerJapanTitle} (Japan ${String.format(Locale.US, "%.0f", japanInJapanYen)} | Egypt ${String.format(Locale.US, "%.0f", japanInEgyptYen)})",
+                    headers = listOf("Day", "Store", "Item", "Qty", "Unit", "Total", "Scope"),
                     rows = snapshot.japanExpenses.map {
-                        listOf(it.dayLabel, it.storeName, it.productName, it.quantity.toString(), String.format(Locale.US, "%.0f", it.unitPriceYen), String.format(Locale.US, "%.0f", it.totalYen), it.locationScope)
+                        listOf(
+                            it.dayLabel.ifBlank { "-" },
+                            it.storeName.ifBlank { "-" },
+                            it.productName,
+                            it.quantity.toString(),
+                            String.format(Locale.US, "%.0f %s", it.unitPriceYen, it.primaryCurrency.ifBlank { "JPY" }),
+                            String.format(Locale.US, "%.0f %s", it.totalEgp, it.secondaryCurrency.ifBlank { cur }),
+                            it.locationScope
+                        )
                     }
                 )
             )
@@ -251,10 +316,11 @@ class PdfReportGenerator(private val context: Context) {
             sections.add(
                 PdfSection.TableSection(
                     title = snapshot.strings.trackerTutoringTitle,
-                    headers = listOf("Day", "Time", "Student / Block", "Subject", "Status"),
+                    headers = listOf("Day", "Time", "Student / Block", "Subject", "Fee / Status"),
                     rows = snapshot.tutoringSessions.map { s ->
                         val dayName = snapshot.strings.dayNamesShort.getOrElse(s.dayOfWeek) { "D${s.dayOfWeek}" }
-                        listOf(dayName, "${s.startTime}-${s.endTime}", s.studentName, s.subject, if (s.isFreeBlock) "FREE" else s.status)
+                        val feeOrStatus = if (s.isFreeBlock) "FREE" else if (s.feeAmount > 0) "${s.status} (${String.format(Locale.US, "%.0f", s.feeAmount)} ${s.currency.ifBlank { cur }})" else s.status
+                        listOf(dayName, "${s.startTime}-${s.endTime}", s.studentName, s.subject, feeOrStatus)
                     }
                 )
             )
@@ -262,9 +328,10 @@ class PdfReportGenerator(private val context: Context) {
             sections.add(
                 PdfSection.TableSection(
                     title = snapshot.strings.trackerRevisionTitle,
-                    headers = listOf("Date", "Subject", "Topic", "Minutes", "Done"),
+                    headers = listOf("Day / Date", "Subject", "Topic", "Minutes", "Done"),
                     rows = periodRevision.map { r ->
-                        listOf(r.date, r.subject, r.topic, "${r.durationMinutes}m", if (r.isCompleted) "Yes" else "No")
+                        val whenLabel = listOf(r.dayLabel, r.date).filter { it.isNotBlank() }.joinToString(" ")
+                        listOf(whenLabel.ifBlank { "-" }, r.subject, r.topic, "${r.durationMinutes}m", if (r.isCompleted) "Yes" else "No")
                     }
                 )
             )
@@ -272,9 +339,15 @@ class PdfReportGenerator(private val context: Context) {
             sections.add(
                 PdfSection.TableSection(
                     title = "${snapshot.strings.trackerHabitTitle} (Streak: ${snapshot.currentStreak}d / Best: ${snapshot.bestStreak}d)",
-                    headers = listOf("Date", "Status", "Reflection"),
-                    rows = periodHabit.take(20).map { h ->
-                        listOf(h.date, h.status, h.reflectionNote.ifBlank { "-" })
+                    headers = listOf("Date", "Time", "Status", "Type", "Note"),
+                    rows = periodHabit.take(30).map { h ->
+                        val statusText = if (snapshot.habitDiscreteMode) {
+                            if (h.status == "CLEAN") "Target Met" else "Reset"
+                        } else h.status
+                        val typeText = if (snapshot.habitDiscreteMode) {
+                            if (h.habitType.isBlank()) "-" else "Private"
+                        } else h.habitType.ifBlank { "-" }
+                        listOf(h.date, h.timeStr.ifBlank { "-" }, statusText, typeText, h.reflectionNote.ifBlank { "-" })
                     }
                 )
             )
@@ -282,52 +355,82 @@ class PdfReportGenerator(private val context: Context) {
             sections.add(
                 PdfSection.TableSection(
                     title = snapshot.strings.trackerMediaTitle,
-                    headers = listOf("Title", "Type", "Status", "Progress", "Rating"),
+                    headers = listOf("Title", "Type", "Status", "Progress", "Dates", "Rating"),
                     rows = snapshot.mediaItems.map { m ->
-                        listOf(m.title, m.mediaType, m.status, "${m.completedEpisodes}/${m.totalEpisodes}", "${m.rating}/10")
+                        val dateSpan = listOf(m.startDate, m.finishDate).filter { it.isNotBlank() }.joinToString(" -> ").ifBlank { "-" }
+                        listOf(m.title, m.mediaType, m.status, "${m.completedEpisodes}/${m.totalEpisodes}", dateSpan, if (m.rating > 0) "${m.rating}/10" else "-")
                     }
                 )
             )
-        }
 
-        // Render pages to PdfDocument
-        val pdfDocument = PdfDocument()
-        val pagesBuffer = renderPages(
-            pdfDocument = pdfDocument,
-            snapshot = snapshot,
+            snapshot.customTrackerTables.forEach { table ->
+                val cols = SeedDataProvider.parseColumnsJson(table.columnsJson)
+                val rows = customRowsByTable[table.id].orEmpty()
+                if (cols.isNotEmpty()) {
+                    sections.add(
+                        PdfSection.TableSection(
+                            title = table.title,
+                            headers = cols.map { it.label }.take(6),
+                            rows = rows.map { row ->
+                                val map = SeedDataProvider.parseCellsJson(row.cellsJson)
+                                cols.take(6).map { c -> map[c.key].orEmpty().ifBlank { "-" } }
+                            }
+                        )
+                    )
+                }
+            }
+        }
+        val summaryPreview = "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.todaysTasks}: $completedTodos/${periodTodos.size} | ${snapshot.strings.habitStreak}: ${snapshot.currentStreak}"
+        return ReportPlan(
             reportCode = reportCode,
             periodLabel = periodLabel,
             modeLabel = modeLabel,
             coveredRange = coveredRange,
             issueTs = issueTs,
+            nowMillis = nowMillis,
+            displayUser = displayUser,
+            summaryPreview = summaryPreview,
             sections = sections
         )
-        // We already wrote pages directly into pdfDocument with page numbers stamped after pass-1 count:
-        // Wait — to display exact "Page X of Y", we measure & assign page buckets first, then draw each page!
-        // `renderPages` handles 2-pass layout cleanly!
-        pagesBuffer.let { /* drawn inside renderPages */ }
+    }
+
+    suspend fun generate(snapshot: ReportInputSnapshot): GeneratedReport = withContext(Dispatchers.IO) {
+        val plan = buildReportPlan(snapshot)
+
+        // Render pages to PdfDocument
+        val pdfDocument = PdfDocument()
+        renderPages(
+            pdfDocument = pdfDocument,
+            snapshot = snapshot,
+            reportCode = plan.reportCode,
+            periodLabel = plan.periodLabel,
+            modeLabel = plan.modeLabel,
+            coveredRange = plan.coveredRange,
+            issueTs = plan.issueTs,
+            sections = plan.sections
+        )
 
         val dir = File(context.filesDir, "reports").apply { mkdirs() }
-        val file = File(dir, "$reportCode.pdf")
+        val file = File(dir, "${plan.reportCode}.pdf")
         FileOutputStream(file).use { out ->
             pdfDocument.writeTo(out)
         }
         pdfDocument.close()
 
         GeneratedReport(
-            reportCode = reportCode,
-            title = "$periodLabel — $modeLabel",
+            reportCode = plan.reportCode,
+            title = "${plan.periodLabel} — ${plan.modeLabel}",
             periodType = snapshot.period.name,
             reportMode = snapshot.mode.name,
-            coveredDateRange = coveredRange,
-            generatedAtMillis = nowMillis,
-            userName = snapshot.userName,
+            coveredDateRange = plan.coveredRange,
+            generatedAtMillis = plan.nowMillis,
+            userName = plan.displayUser,
             filePath = file.absolutePath,
-            summaryPreview = "Income: ${String.format(Locale.US, "%.0f", totalIncome)} | Expense: ${String.format(Locale.US, "%.0f", totalExpense)} | Tasks: $completedTodos/${periodTodos.size} | Streak: ${snapshot.currentStreak}d"
+            summaryPreview = plan.summaryPreview
         )
     }
 
-    private sealed class PdfSection {
+    internal sealed class PdfSection {
         data class KpiGrid(val title: String, val cards: List<Pair<String, String>>) : PdfSection()
         data class BulletCard(val title: String, val lines: List<String>) : PdfSection()
         data class TableSection(val title: String, val headers: List<String>, val rows: List<List<String>>) : PdfSection()
@@ -385,10 +488,11 @@ class PdfReportGenerator(private val context: Context) {
                 is PdfSection.BulletCard -> {
                     blocks.add(DrawableBlock.SectionHeading(section.title))
                     section.lines.forEach { line ->
-                        val layout = StaticLayout.Builder.obtain("• $line", 0, line.length + 2, bodyPaint, (CONTENT_WIDTH - 16).toInt())
+                        val bulletText = "• $line"
+                        val layout = StaticLayout.Builder.obtain(bulletText, 0, bulletText.length, bodyPaint, (CONTENT_WIDTH - 16).toInt())
                             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                             .build()
-                        blocks.add(DrawableBlock.BulletLine("• $line", layout.height + 6f))
+                        blocks.add(DrawableBlock.BulletLine(bulletText, layout.height + 6f))
                     }
                     blocks.add(DrawableBlock.Spacer(10f))
                 }
@@ -437,13 +541,14 @@ class PdfReportGenerator(private val context: Context) {
 
             drawPageHeader(
                 canvas = canvas,
-                userName = snapshot.userName,
+                appTitle = snapshot.strings.appTitle,
+                userName = snapshot.userName.ifBlank { snapshot.strings.appTitle },
                 reportCode = reportCode,
                 periodLabel = periodLabel,
                 modeLabel = modeLabel,
                 coveredRange = coveredRange,
                 issueTs = issueTs,
-                isRtl = snapshot.language == AppLanguage.AR
+                language = snapshot.language
             )
 
             var y = usableTop
@@ -488,7 +593,7 @@ class PdfReportGenerator(private val context: Context) {
                             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                         }
                         block.headers.forEachIndexed { c, h ->
-                            drawSingleLineClipped(canvas, h, MARGIN + c * colW + 5f, y + 6f, colW - 10f, whiteText)
+                            drawSingleLineClipped(canvas, h, MARGIN + c * colW + 5f, y + 6f, colW - 10f, whiteText, snapshot.language == AppLanguage.AR)
                         }
                     }
                     is DrawableBlock.TableRow -> {
@@ -501,7 +606,7 @@ class PdfReportGenerator(private val context: Context) {
                         val colW = CONTENT_WIDTH / block.cells.size.coerceAtLeast(1)
                         val cellPaint = TextPaint(bodyPaint).apply { textSize = 8.5f }
                         block.cells.forEachIndexed { c, cell ->
-                            drawSingleLineClipped(canvas, cell, MARGIN + c * colW + 5f, y + 6f, colW - 10f, cellPaint)
+                            drawSingleLineClipped(canvas, cell, MARGIN + c * colW + 5f, y + 6f, colW - 10f, cellPaint, snapshot.language == AppLanguage.AR)
                         }
                     }
                     is DrawableBlock.Spacer -> Unit
@@ -509,27 +614,30 @@ class PdfReportGenerator(private val context: Context) {
                 y += block.height
             }
 
-            drawPageFooter(canvas, index + 1, totalPages, reportCode)
+            drawPageFooter(canvas, index + 1, totalPages, reportCode, snapshot.language)
             pdfDocument.finishPage(page)
         }
     }
 
     private fun drawPageHeader(
         canvas: Canvas,
+        appTitle: String,
         userName: String,
         reportCode: String,
         periodLabel: String,
         modeLabel: String,
         coveredRange: String,
         issueTs: String,
-        isRtl: Boolean
+        language: AppLanguage
     ) {
+        val isRtl = language == AppLanguage.AR
         val bannerRect = RectF(MARGIN, MARGIN, MARGIN + CONTENT_WIDTH, MARGIN + HEADER_HEIGHT)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
         canvas.drawRoundRect(bannerRect, 8f, 8f, bgPaint)
 
         val accentPaint = Paint().apply { color = Color.parseColor("#D97706") }
-        canvas.drawRect(MARGIN, MARGIN + 10f, MARGIN + 5f, MARGIN + HEADER_HEIGHT - 10f, accentPaint)
+        val accentLeft = if (isRtl) MARGIN + CONTENT_WIDTH - 5f else MARGIN
+        canvas.drawRect(accentLeft, MARGIN + 10f, accentLeft + 5f, MARGIN + HEADER_HEIGHT - 10f, accentPaint)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -546,12 +654,23 @@ class PdfReportGenerator(private val context: Context) {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        drawRtlAwareText(canvas, "LifeLedger — $periodLabel ($modeLabel)", MARGIN + 16f, MARGIN + 12f, CONTENT_WIDTH - 32f, titlePaint, isRtl)
-        drawRtlAwareText(canvas, "User: $userName   |   Report ID: $reportCode", MARGIN + 16f, MARGIN + 36f, CONTENT_WIDTH - 32f, badgePaint, false)
-        drawRtlAwareText(canvas, "Issued: $issueTs   |   Period Covered: $coveredRange", MARGIN + 16f, MARGIN + 56f, CONTENT_WIDTH - 32f, metaPaint, false)
+        val userRow = when (language) {
+            AppLanguage.AR -> "المستخدم: $userName   |   رقم التقرير: $reportCode"
+            AppLanguage.JA -> "作成者: $userName   |   管理番号: $reportCode"
+            AppLanguage.EN -> "User: $userName   |   Report ID: $reportCode"
+        }
+        val issuedRow = when (language) {
+            AppLanguage.AR -> "تاريخ الإصدار: $issueTs   |   الفترة: $coveredRange"
+            AppLanguage.JA -> "発行日時: $issueTs   |   対象期間: $coveredRange"
+            AppLanguage.EN -> "Issued: $issueTs   |   Period Covered: $coveredRange"
+        }
+
+        drawRtlAwareText(canvas, "$appTitle — $periodLabel ($modeLabel)", MARGIN + 16f, MARGIN + 12f, CONTENT_WIDTH - 32f, titlePaint, isRtl)
+        drawRtlAwareText(canvas, userRow, MARGIN + 16f, MARGIN + 36f, CONTENT_WIDTH - 32f, badgePaint, isRtl)
+        drawRtlAwareText(canvas, issuedRow, MARGIN + 16f, MARGIN + 56f, CONTENT_WIDTH - 32f, metaPaint, isRtl)
     }
 
-    private fun drawPageFooter(canvas: Canvas, pageNum: Int, totalPages: Int, reportCode: String) {
+    private fun drawPageFooter(canvas: Canvas, pageNum: Int, totalPages: Int, reportCode: String, language: AppLanguage) {
         val y = PAGE_HEIGHT - MARGIN - 12f
         val linePaint = Paint().apply { color = Color.parseColor("#CBD5E1"); strokeWidth = 0.8f }
         canvas.drawLine(MARGIN, y - 6f, MARGIN + CONTENT_WIDTH, y - 6f, linePaint)
@@ -560,8 +679,17 @@ class PdfReportGenerator(private val context: Context) {
             color = Color.parseColor("#64748B")
             textSize = 8.5f
         }
-        canvas.drawText("LifeLedger Personal Report • $reportCode", MARGIN, y + 6f, footerPaint)
-        val pageLabel = "Page $pageNum of $totalPages"
+        val leftLabel = when (language) {
+            AppLanguage.AR -> "تقرير دفتر الحياة الشخصي • $reportCode"
+            AppLanguage.JA -> "生活台帳 個人レポート • $reportCode"
+            AppLanguage.EN -> "LifeLedger Personal Report • $reportCode"
+        }
+        val pageLabel = when (language) {
+            AppLanguage.AR -> "صفحة $pageNum من $totalPages"
+            AppLanguage.JA -> "$pageNum / $totalPages ページ"
+            AppLanguage.EN -> "Page $pageNum of $totalPages"
+        }
+        canvas.drawText(leftLabel, MARGIN, y + 6f, footerPaint)
         val w = footerPaint.measureText(pageLabel)
         canvas.drawText(pageLabel, MARGIN + CONTENT_WIDTH - w, y + 6f, footerPaint)
     }
@@ -591,9 +719,13 @@ class PdfReportGenerator(private val context: Context) {
         x: Float,
         y: Float,
         width: Float,
-        paint: TextPaint
+        paint: TextPaint,
+        isRtl: Boolean = false
     ) {
+        val hasRtl = isRtl || text.any { ch -> Character.getDirectionality(ch) in listOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) }
+        val align = if (hasRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width.toInt().coerceAtLeast(10))
+            .setAlignment(align)
             .setMaxLines(1)
             .setEllipsize(android.text.TextUtils.TruncateAt.END)
             .build()

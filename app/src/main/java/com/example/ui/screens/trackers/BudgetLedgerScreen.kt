@@ -54,12 +54,14 @@ import com.example.ui.components.CashflowBarChart
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TrackerViewMode
+import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun BudgetLedgerScreen(
@@ -73,6 +75,8 @@ fun BudgetLedgerScreen(
     onApplyStarterSplit: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var typeFilter by remember { mutableStateOf("ALL") } // ALL, INCOME, EXPENSE
     var editingEntry by remember { mutableStateOf<CashflowEntry?>(null) }
     var showEntryDialog by remember { mutableStateOf(openAddExpenseInitially) }
@@ -115,16 +119,16 @@ fun BudgetLedgerScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
                             Text(strings.incomeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${String.format(Locale.US, "%,.0f", totalIncome)} EGP", style = MaterialTheme.typography.titleMedium, color = EmeraldSuccess, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", totalIncome)} $cur", style = MaterialTheme.typography.titleMedium, color = EmeraldSuccess, fontWeight = FontWeight.Bold)
                         }
                         Column {
                             Text(strings.expenseLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${String.format(Locale.US, "%,.0f", totalExpense)} EGP", style = MaterialTheme.typography.titleMedium, color = CrimsonError, fontWeight = FontWeight.Bold)
+                            Text("${String.format(Locale.US, "%,.0f", totalExpense)} $cur", style = MaterialTheme.typography.titleMedium, color = CrimsonError, fontWeight = FontWeight.Bold)
                         }
                         Column {
                             Text(strings.remainingLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = "${String.format(Locale.US, "%,.0f", remaining)} EGP",
+                                text = "${String.format(Locale.US, "%,.0f", remaining)} $cur",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (remaining >= 0) MaterialTheme.colorScheme.primary else CrimsonError,
                                 fontWeight = FontWeight.Bold
@@ -136,7 +140,15 @@ fun BudgetLedgerScreen(
                 }
             }
 
-            // Rule-Based Budget Splitter
+            item {
+                TrackerViewSwitcher(
+                    selectedMode = viewMode,
+                    availableModes = listOf(TrackerViewMode.CARDS, TrackerViewMode.TABLE, TrackerViewMode.CHART),
+                    onSelectMode = { viewMode = it }
+                )
+            }
+
+            // Flexible Rule-Based Budget Splitter (any arbitrary percentages allowed)
             item {
                 SectionCard {
                     Row(
@@ -144,13 +156,15 @@ fun BudgetLedgerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(strings.budgetSplitterTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (state.budgetRules.isNotEmpty()) {
-                            Text(
-                                text = "${strings.allocationTotalLabel}: ${String.format(Locale.US, "%.0f%%", totalPercent)}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (totalPercent.roundToInt() == 100) EmeraldSuccess else CrimsonError
-                            )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.budgetSplitterTitle, style = MaterialTheme.typography.titleMedium)
+                            if (state.budgetRules.isNotEmpty()) {
+                                Text(
+                                    text = "${strings.allocationTotalLabel}: ${String.format(Locale.US, "%.1f%%", totalPercent)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         TextButton(
                             onClick = { editingRule = null; showAddRuleDialog = true },
@@ -178,14 +192,15 @@ fun BudgetLedgerScreen(
                             }
                             val allocated = totalIncome * (rule.percentage / 100.0)
                             val ruleColor = Color(rule.colorHex)
+                            val ruleCur = rule.currency.ifBlank { cur }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("$label (${rule.percentage.roundToInt()}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text("${String.format(Locale.US, "%,.0f", allocated)} EGP", style = MaterialTheme.typography.labelLarge, color = ruleColor)
+                                        Text("$label (${String.format(Locale.US, "%.1f", rule.percentage)}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text("${String.format(Locale.US, "%,.0f", allocated)} $ruleCur", style = MaterialTheme.typography.labelLarge, color = ruleColor)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     LinearProgressIndicator(
@@ -217,9 +232,47 @@ fun BudgetLedgerScreen(
 
             if (filtered.isEmpty()) {
                 item { EmptyStateCard(strings.emptyStateMessage) }
+            } else if (viewMode == TrackerViewMode.TABLE) {
+                item {
+                    SpreadsheetTableCard(
+                        headers = listOf("Date", "Type", "Item", "Category", "Amount"),
+                        rows = filtered.map { e ->
+                            listOf(
+                                e.date,
+                                if (e.type == "INCOME") strings.incomeLabel else strings.expenseLabel,
+                                e.partyOrItem,
+                                e.category,
+                                "${String.format(Locale.US, "%.2f", e.amount)} ${e.currency.ifBlank { cur }}"
+                            )
+                        },
+                        onRowClick = { idx ->
+                            filtered.getOrNull(idx)?.let { editingEntry = it; showEntryDialog = true }
+                        }
+                    )
+                }
+            } else if (viewMode == TrackerViewMode.CHART) {
+                item {
+                    SectionCard {
+                        Text(strings.viewChart, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(10.dp))
+                        val byCategory = filtered.groupBy { it.category.ifBlank { "General" } }
+                        val maxCat = byCategory.values.maxOfOrNull { list -> list.sumOf { it.amount } }?.coerceAtLeast(1.0) ?: 1.0
+                        byCategory.forEach { (cat, list) ->
+                            val sum = list.sumOf { it.amount }
+                            Text("$cat: ${String.format(Locale.US, "%,.0f", sum)} $cur", style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(3.dp))
+                            LinearProgressIndicator(
+                                progress = { (sum / maxCat).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
             } else {
                 items(filtered, key = { it.id }) { entry ->
                     val isIncome = entry.type == "INCOME"
+                    val entryCur = entry.currency.ifBlank { cur }
                     SectionCard {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -230,7 +283,7 @@ fun BudgetLedgerScreen(
                                 }
                             }
                             Text(
-                                text = "${if (isIncome) "+" else "-"}${String.format(Locale.US, "%,.0f", entry.amount)}",
+                                text = "${if (isIncome) "+" else "-"}${String.format(Locale.US, "%,.0f", entry.amount)} $entryCur",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (isIncome) EmeraldSuccess else CrimsonError,
                                 fontWeight = FontWeight.Bold
@@ -253,6 +306,7 @@ fun BudgetLedgerScreen(
         CashflowDialog(
             initial = editingEntry,
             defaultType = if (openAddExpenseInitially) "EXPENSE" else "INCOME",
+            defaultCurrency = cur,
             onDismiss = { showEntryDialog = false },
             onSave = { onUpsertCashflow(it); showEntryDialog = false }
         )
@@ -261,7 +315,9 @@ fun BudgetLedgerScreen(
     if (showAddRuleDialog) {
         val rule = editingRule
         var name by remember(rule?.id) { mutableStateOf(rule?.name ?: "") }
-        var pct by remember(rule?.id) { mutableDoubleStateOf(rule?.percentage ?: 25.0) }
+        var pctText by remember(rule?.id) { mutableStateOf(rule?.percentage?.toString() ?: "") }
+        var pctSlider by remember(rule?.id) { mutableDoubleStateOf(rule?.percentage ?: 0.0) }
+        var ruleCurrency by remember(rule?.id) { mutableStateOf(rule?.currency ?: cur) }
         val palette = listOf(0xFF0284C7L, 0xFF059669L, 0xFFD97706L, 0xFF7C3AEDL, 0xFF164E63L)
         AlertDialog(
             onDismissRequest = { showAddRuleDialog = false; editingRule = null },
@@ -275,8 +331,32 @@ fun BudgetLedgerScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("${strings.percentageLabel}: ${pct.roundToInt()}%", style = MaterialTheme.typography.titleMedium)
-                    Slider(value = pct.toFloat(), onValueChange = { pct = it.toDouble() }, valueRange = 0f..100f)
+                    OutlinedTextField(
+                        value = pctText,
+                        onValueChange = {
+                            pctText = it
+                            it.toDoubleOrNull()?.let { v -> pctSlider = v.coerceIn(0.0, 100.0) }
+                        },
+                        label = { Text(strings.percentageLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Slider(
+                        value = pctSlider.toFloat().coerceIn(0f, 100f),
+                        onValueChange = {
+                            pctSlider = it.toDouble()
+                            pctText = String.format(Locale.US, "%.1f", it)
+                        },
+                        valueRange = 0f..100f
+                    )
+                    OutlinedTextField(
+                        value = ruleCurrency,
+                        onValueChange = { ruleCurrency = it.take(8) },
+                        label = { Text(strings.currencyLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -284,14 +364,16 @@ fun BudgetLedgerScreen(
                     enabled = name.isNotBlank(),
                     onClick = {
                         val trimmed = name.trim()
+                        val finalPct = (pctText.toDoubleOrNull() ?: pctSlider).coerceAtLeast(0.0)
                         val updated = if (rule != null) {
-                            rule.copy(name = trimmed, percentage = pct.roundToInt().toDouble())
+                            rule.copy(name = trimmed, percentage = finalPct, currency = ruleCurrency.trim().ifBlank { cur })
                         } else {
                             BudgetRule(
                                 name = trimmed,
-                                percentage = pct.roundToInt().toDouble(),
+                                percentage = finalPct,
                                 categoryKey = trimmed,
                                 colorHex = palette[state.budgetRules.size % palette.size],
+                                currency = ruleCurrency.trim().ifBlank { cur },
                                 sortOrder = state.budgetRules.size
                             )
                         }
@@ -332,6 +414,7 @@ fun BudgetLedgerScreen(
 private fun CashflowDialog(
     initial: CashflowEntry?,
     defaultType: String,
+    defaultCurrency: String,
     onDismiss: () -> Unit,
     onSave: (CashflowEntry) -> Unit
 ) {
@@ -340,8 +423,9 @@ private fun CashflowDialog(
     var date by remember { mutableStateOf(initial?.date ?: today) }
     var type by remember { mutableStateOf(initial?.type ?: defaultType) }
     var party by remember { mutableStateOf(initial?.partyOrItem ?: "") }
-    var category by remember { mutableStateOf(initial?.category ?: "Personal") }
+    var category by remember { mutableStateOf(initial?.category ?: "") }
     var amount by remember { mutableStateOf(initial?.amount?.toString() ?: "") }
+    var currency by remember { mutableStateOf(initial?.currency ?: defaultCurrency) }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
 
     AlertDialog(
@@ -356,16 +440,29 @@ private fun CashflowDialog(
                 OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("Source / Item") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount (EGP)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.4f))
+                    OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(
-                enabled = party.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0,
+                enabled = party.isNotBlank() && (amount.toDoubleOrNull() ?: -1.0) >= 0.0 && amount.isNotBlank(),
                 onClick = {
                     val base = initial ?: CashflowEntry(date = date, type = type, partyOrItem = party, amount = 0.0)
-                    onSave(base.copy(date = date.trim(), type = type, partyOrItem = party.trim(), category = category.trim(), amount = amount.toDoubleOrNull() ?: 0.0, notes = notes.trim()))
+                    onSave(
+                        base.copy(
+                            date = date.trim(),
+                            type = type,
+                            partyOrItem = party.trim(),
+                            category = category.trim().ifBlank { "General" },
+                            amount = amount.toDoubleOrNull() ?: 0.0,
+                            currency = currency.trim().ifBlank { defaultCurrency },
+                            notes = notes.trim()
+                        )
+                    )
                 }
             ) { Text(strings.saveButton) }
         },

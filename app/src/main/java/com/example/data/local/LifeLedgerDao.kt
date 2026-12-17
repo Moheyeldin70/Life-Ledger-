@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
 import com.example.data.model.HabitLog
@@ -192,6 +194,44 @@ interface LifeLedgerDao {
     @Query("DELETE FROM generated_reports WHERE id = :id")
     suspend fun deleteReport(id: String)
 
+    // --- Custom Tracker Tables ---
+    @Query("SELECT * FROM custom_tracker_tables ORDER BY sortOrder ASC, updatedAt DESC")
+    fun observeCustomTrackerTables(): Flow<List<CustomTrackerTable>>
+
+    @Query("SELECT * FROM custom_tracker_tables")
+    suspend fun getAllCustomTrackerTablesOnce(): List<CustomTrackerTable>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomTrackerTable(item: CustomTrackerTable)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomTrackerTables(items: List<CustomTrackerTable>)
+
+    @Query("DELETE FROM custom_tracker_tables WHERE id = :id")
+    suspend fun deleteCustomTrackerTable(id: String)
+
+    // --- Custom Tracker Rows ---
+    @Query("SELECT * FROM custom_tracker_rows ORDER BY sortOrder ASC, updatedAt DESC")
+    fun observeCustomTrackerRows(): Flow<List<CustomTrackerRow>>
+
+    @Query("SELECT * FROM custom_tracker_rows")
+    suspend fun getAllCustomTrackerRowsOnce(): List<CustomTrackerRow>
+
+    @Query("SELECT * FROM custom_tracker_rows WHERE tableId = :tableId ORDER BY sortOrder ASC, updatedAt DESC")
+    suspend fun getCustomTrackerRowsForTableOnce(tableId: String): List<CustomTrackerRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomTrackerRow(item: CustomTrackerRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomTrackerRows(items: List<CustomTrackerRow>)
+
+    @Query("DELETE FROM custom_tracker_rows WHERE id = :id")
+    suspend fun deleteCustomTrackerRow(id: String)
+
+    @Query("DELETE FROM custom_tracker_rows WHERE tableId = :tableId")
+    suspend fun deleteRowsForTable(tableId: String)
+
     // --- Account Isolation / Sync Cleanup ---
     @Query("DELETE FROM todo_items")
     suspend fun clearTodos()
@@ -225,5 +265,11 @@ interface LifeLedgerDao {
 
     @Query("DELETE FROM generated_reports")
     suspend fun clearGeneratedReports()
+
+    @Query("DELETE FROM custom_tracker_tables")
+    suspend fun clearCustomTrackerTables()
+
+    @Query("DELETE FROM custom_tracker_rows")
+    suspend fun clearCustomTrackerRows()
 }
 

@@ -42,8 +42,10 @@ data class JapanExpense(
     val quantity: Int = 1,
     val unitPriceYen: Double = 0.0,
     val exchangeRateEgpPerYen: Double = 0.33,
-    val locationScope: String = "JAPAN", // JAPAN or EGYPT
+    val locationScope: String = "JAPAN", // JAPAN or EGYPT / Custom scope
     val category: String = "Apparel",
+    val primaryCurrency: String = "JPY",
+    val secondaryCurrency: String = "EGP",
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -59,6 +61,7 @@ data class CashflowEntry(
     val partyOrItem: String,
     val category: String = "General",
     val amount: Double,
+    val currency: String = "EGP",
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -72,6 +75,7 @@ data class BudgetRule(
     val percentage: Double,
     val categoryKey: String,
     val colorHex: Long = 0xFF164E63,
+    val currency: String = "EGP",
     val sortOrder: Int = 0,
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -80,15 +84,15 @@ data class BudgetRule(
 data class FitnessRecord(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val date: String,                  // yyyy-MM-dd
-    val heightCm: Double = 175.0,
+    val heightCm: Double = 0.0,
     val weightKg: Double,
-    val bodyType: String = "Balanced",
-    val bodyFatPercent: Double = 18.0,
-    val waterPercent: Double = 58.0,
-    val musclePercent: Double = 41.0,
-    val boneDensityKg: Double = 3.1,
-    val visceralFat: Double = 6.0,
-    val bmrKcal: Int = 1720,
+    val bodyType: String = "",
+    val bodyFatPercent: Double = 0.0,
+    val waterPercent: Double = 0.0,
+    val musclePercent: Double = 0.0,
+    val boneDensityKg: Double = 0.0,
+    val visceralFat: Double = 0.0,
+    val bmrKcal: Int = 0,
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -106,10 +110,11 @@ data class TutoringSession(
     val startTime: String,             // HH:mm
     val endTime: String,               // HH:mm
     val studentName: String,
-    val subject: String = "Physics",
+    val subject: String = "",
     val isFreeBlock: Boolean = false,
     val status: String = "UPCOMING",   // UPCOMING, COMPLETED, CANCELLED
     val feeAmount: Double = 0.0,
+    val currency: String = "EGP",
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -119,9 +124,9 @@ data class RevisionBlock(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val date: String,                  // yyyy-MM-dd
     val dayLabel: String,
-    val subject: String,               // Mathematics, Algebra, Calculus, Physics, Chemistry, History, Arabic, Islamic, English
+    val subject: String,
     val topic: String,
-    val durationMinutes: Int = 90,
+    val durationMinutes: Int = 60,
     val isCompleted: Boolean = false,
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
@@ -131,6 +136,9 @@ data class RevisionBlock(
 data class HabitLog(
     @PrimaryKey val date: String,      // yyyy-MM-dd
     val status: String,                // CLEAN or RELAPSE
+    val timeStr: String = "",          // optional HH:mm
+    val habitType: String = "",        // e.g. Hentai, Regular Porn, Masturbation, custom
+    val sourceOrWebsite: String = "",  // optional source/website
     val reflectionNote: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -139,11 +147,13 @@ data class HabitLog(
 data class MediaItem(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val title: String,
-    val mediaType: String = "Anime",   // Anime, Series, Movie, Book, Course, Game
+    val mediaType: String = "Anime",
     val status: String = "COMPLETED",  // COMPLETED, WATCHING, PLANNED
-    val completedEpisodes: Int = 12,
-    val totalEpisodes: Int = 12,
-    val rating: Int = 9,               // 1..10
+    val completedEpisodes: Int = 0,
+    val totalEpisodes: Int = 0,
+    val rating: Int = 0,               // 0..10 (0 = unrated)
+    val startDate: String = "",
+    val finishDate: String = "",
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -160,4 +170,30 @@ data class GeneratedReport(
     val userName: String,
     val filePath: String,
     val summaryPreview: String = ""
+)
+
+@Entity(tableName = "custom_tracker_tables")
+data class CustomTrackerTable(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val description: String = "",
+    val templateKey: String = "CUSTOM",
+    val viewMode: String = "CARDS",    // CARDS, TABLE, GRID, SCHEDULE, CHART
+    val columnsJson: String = "[]",    // JSON array of {key, label, type}
+    val accentColorHex: Long = 0xFF164E63,
+    val sortOrder: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_tracker_rows")
+data class CustomTrackerRow(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val tableId: String,
+    val sortOrder: Int = 0,
+    val dateOrGroup: String = "",
+    val cellsJson: String = "{}",      // JSON object of columnKey -> string value
+    val numericValue: Double = 0.0,
+    val checked: Boolean = false,
+    val notes: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
 )

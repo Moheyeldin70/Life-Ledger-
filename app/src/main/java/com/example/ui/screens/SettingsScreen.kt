@@ -18,10 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -65,6 +66,8 @@ fun SettingsScreen(
     onUpdateLanguage: (AppLanguage) -> Unit,
     onUpdateTheme: (AppThemeMode) -> Unit,
     onUpdateHabitPin: (String) -> Unit,
+    onUpdateDefaultCurrency: (String) -> Unit,
+    onConnectGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit,
     onSyncNow: () -> Unit,
     onBuildJsonExport: suspend () -> String,
@@ -77,6 +80,7 @@ fun SettingsScreen(
 
     var nameInput by remember(state.settings.userName) { mutableStateOf(state.settings.userName) }
     var pinInput by remember(state.settings.habitPinCode) { mutableStateOf(state.settings.habitPinCode) }
+    var currencyInput by remember(state.settings.defaultCurrency) { mutableStateOf(state.settings.defaultCurrency) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -185,6 +189,20 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = currencyInput,
+                    onValueChange = {
+                        currencyInput = it.take(8)
+                        if (currencyInput.isNotBlank()) {
+                            onUpdateDefaultCurrency(currencyInput)
+                        }
+                    },
+                    label = { Text(strings.currencyLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("default_currency_input")
+                )
             }
         }
 
@@ -243,28 +261,52 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onSignOutGoogle,
-                        modifier = Modifier.weight(1f).testTag("google_signout_button")
-                    ) {
-                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.signOutButton)
-                    }
-
+                val isConnected = state.settings.activeUserUid.isNotBlank()
+                if (!isConnected) {
+                    Text(
+                        text = strings.offlineModeLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.optionalSyncHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
                     Button(
-                        onClick = onSyncNow,
-                        enabled = !state.isSyncing,
-                        modifier = Modifier.weight(1f).testTag("sync_now_button")
+                        onClick = onConnectGoogle,
+                        modifier = Modifier.fillMaxWidth().testTag("connect_google_sync_button")
                     ) {
-                        if (state.isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        } else {
-                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.signInForSyncButton)
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onSignOutGoogle,
+                            modifier = Modifier.weight(1f).testTag("google_signout_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.signOutButton)
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.syncNowButton)
+
+                        Button(
+                            onClick = onSyncNow,
+                            enabled = !state.isSyncing,
+                            modifier = Modifier.weight(1f).testTag("sync_now_button")
+                        ) {
+                            if (state.isSyncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            } else {
+                                Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.syncNowButton)
+                        }
                     }
                 }
 
