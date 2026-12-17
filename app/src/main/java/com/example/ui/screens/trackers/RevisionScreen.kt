@@ -46,11 +46,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.RevisionBlock
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -248,6 +252,7 @@ fun RevisionScreen(
         RevisionDialog(
             initial = editingBlock,
             existingSubjects = userSubjects,
+            defaultMinutes = state.settings.defaultRevisionMinutes,
             onDismiss = { showDialog = false },
             onSave = { onUpsert(it); showDialog = false }
         )
@@ -267,6 +272,7 @@ fun RevisionScreen(
 private fun RevisionDialog(
     initial: RevisionBlock?,
     existingSubjects: List<String>,
+    defaultMinutes: Int,
     onDismiss: () -> Unit,
     onSave: (RevisionBlock) -> Unit
 ) {
@@ -276,17 +282,35 @@ private fun RevisionDialog(
     var dayLabel by remember { mutableStateOf(initial?.dayLabel ?: "") }
     var subject by remember { mutableStateOf(initial?.subject ?: "") }
     var topic by remember { mutableStateOf(initial?.topic ?: "") }
-    var minutes by remember { mutableStateOf(if (initial != null && initial.durationMinutes > 0) initial.durationMinutes.toString() else "") }
+    var minutes by remember {
+        mutableStateOf(
+            when {
+                initial != null && initial.durationMinutes > 0 -> initial.durationMinutes.toString()
+                initial == null && defaultMinutes > 0 -> defaultMinutes.toString()
+                else -> ""
+            }
+        )
+    }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.trackerRevisionTitle else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.weight(1.4f))
+                    DatePickerField(
+                        value = date,
+                        onValueChange = { date = it },
+                        label = strings.dayLabel,
+                        allowBlank = true,
+                        modifier = Modifier.weight(1.4f),
+                        testTag = "revision_date_input"
+                    )
                 }
                 OutlinedTextField(
                     value = subject,
@@ -303,13 +327,21 @@ private fun RevisionDialog(
                     }
                 }
                 OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Topic / Chapters") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = minutes, onValueChange = { minutes = it }, label = { Text("Duration (min)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = minutes,
+                    onValueChange = { minutes = InputSanitizers.filterIntInput(it, maxLength = 4) },
+                    label = { Text("Duration (min)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(
-                enabled = topic.isNotBlank() || subject.isNotBlank(),
+                enabled = (topic.isNotBlank() || subject.isNotBlank()) &&
+                    InputSanitizers.isValidIsoDate(date, allowBlank = true),
                 onClick = {
                     val base = initial ?: RevisionBlock(date = date, dayLabel = dayLabel, subject = subject, topic = topic)
                     onSave(

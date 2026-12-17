@@ -17,8 +17,13 @@ import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.model.TutoringSession
+import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.NavbarPosition
+import com.example.data.prefs.StartTab
+import com.example.data.prefs.UiDensity
 import com.example.data.prefs.UserSettings
 import com.example.data.prefs.UserSettingsRepository
 import com.example.data.remote.FirestoreSyncRepository
@@ -115,6 +120,21 @@ class LifeLedgerRepository(
                 val types = UserSettings.parseJsonStringList(doc.customHabitTypesJson)
                 if (types.isNotEmpty()) settingsRepo.setCustomHabitTypes(types)
                 settingsRepo.setHiddenBuiltinTrackers(UserSettings.parseJsonStringList(doc.hiddenBuiltinTrackersJson))
+                NavbarPosition.entries.firstOrNull { it.name == doc.navbarPosition }?.let { settingsRepo.setNavbarPosition(it) }
+                AccentPalette.entries.firstOrNull { it.name == doc.accentPalette }?.let { settingsRepo.setAccentPalette(it) }
+                UiDensity.entries.firstOrNull { it.name == doc.uiDensity }?.let { settingsRepo.setUiDensity(it) }
+                CornerStyle.entries.firstOrNull { it.name == doc.cornerStyle }?.let { settingsRepo.setCornerStyle(it) }
+                StartTab.entries.firstOrNull { it.name == doc.startTab }?.let { settingsRepo.setStartTab(it) }
+                settingsRepo.setShowTopBarLangToggle(doc.showTopBarLangToggle)
+                settingsRepo.setShowTopBarThemeToggle(doc.showTopBarThemeToggle)
+                settingsRepo.setShowDashboardQuickActions(doc.showDashboardQuickActions)
+                settingsRepo.setShowDashboardKpis(doc.showDashboardKpis)
+                settingsRepo.setShowDashboardCashflowChart(doc.showDashboardCashflowChart)
+                settingsRepo.setConfirmBeforeDelete(doc.confirmBeforeDelete)
+                settingsRepo.setWeekStartDay(doc.weekStartDay)
+                settingsRepo.setDefaultRevisionMinutes(doc.defaultRevisionMinutes)
+                settingsRepo.setDefaultReportPeriod(doc.defaultReportPeriod)
+                settingsRepo.setDefaultReportMode(doc.defaultReportMode)
             }
         }
 

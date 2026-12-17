@@ -57,13 +57,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.HabitLog
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TimePickerField
 import com.example.ui.components.TrackerViewMode
 import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
@@ -105,7 +110,7 @@ fun HabitTrackerScreen(
                     Text(strings.discreteModeLabel, style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { pinInput = it },
+                        onValueChange = { pinInput = InputSanitizers.filterIntInput(it, maxLength = 4) },
                         label = { Text(strings.enterPinPrompt) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -346,14 +351,30 @@ fun HabitTrackerScreen(
             onDismissRequest = { showEntryDialog = false; editingLog = null },
             title = { Text(if (existing != null) strings.editButton else if (discrete) "Log Entry" else strings.relapseAction) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = status == "CLEAN", onClick = { status = "CLEAN" }, label = { Text(if (discrete) "Target Met" else strings.cleanDayAction) })
                         FilterChip(selected = status == "RELAPSE", onClick = { status = "RELAPSE" }, label = { Text(if (discrete) "Reset" else strings.relapseAction) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.weight(1.3f))
-                        OutlinedTextField(value = timeStr, onValueChange = { timeStr = it }, label = { Text(strings.habitTimeLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                        DatePickerField(
+                            value = date,
+                            onValueChange = { date = it },
+                            label = strings.dayLabel,
+                            modifier = Modifier.weight(1.3f),
+                            testTag = "habit_date_input"
+                        )
+                        TimePickerField(
+                            value = timeStr,
+                            onValueChange = { timeStr = it },
+                            label = strings.habitTimeLabel,
+                            allowBlank = true,
+                            modifier = Modifier.weight(1f),
+                            testTag = "habit_time_input"
+                        )
                     }
                     Text(strings.habitTypeLabel, style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -402,7 +423,7 @@ fun HabitTrackerScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = date.isNotBlank(),
+                    enabled = InputSanitizers.isValidIsoDate(date) && InputSanitizers.isValidTime24(timeStr, allowBlank = true),
                     onClick = {
                         onLogHabitEntry(
                             date.trim(),

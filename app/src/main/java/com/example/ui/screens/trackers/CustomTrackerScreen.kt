@@ -49,15 +49,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.local.CustomColumnSpec
 import com.example.data.local.SeedDataProvider
 import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TimePickerField
 import com.example.ui.components.TrackerViewMode
 import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.components.TrendSparkChart
@@ -284,28 +289,62 @@ fun CustomTrackerScreen(
             onDismissRequest = { showRowDialog = false; editingRow = null },
             title = { Text(if (existing == null) strings.addRowButton else strings.editButton) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     columns.forEach { col ->
                         val currentVal = initialCells[col.key].orEmpty()
-                        if (col.type == "CHECK") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = currentVal.equals("true", true) || currentVal == "✓",
-                                    onCheckedChange = { checked -> initialCells[col.key] = if (checked) "✓" else "" }
-                                )
-                                Text(col.label)
+                        when (col.type) {
+                            "CHECK" -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = currentVal.equals("true", true) || currentVal == "✓",
+                                        onCheckedChange = { checked -> initialCells[col.key] = if (checked) "✓" else "" }
+                                    )
+                                    Text(col.label)
+                                }
                             }
-                        } else {
-                            OutlinedTextField(
-                                value = currentVal,
-                                onValueChange = { initialCells[col.key] = it },
-                                label = { Text(col.label) },
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = if (col.type == "NUMBER") KeyboardType.Decimal else KeyboardType.Text
-                                ),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            "DATE" -> {
+                                DatePickerField(
+                                    value = currentVal,
+                                    onValueChange = { initialCells[col.key] = it },
+                                    label = col.label,
+                                    allowBlank = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "custom_date_${col.key}"
+                                )
+                            }
+                            "TIME" -> {
+                                TimePickerField(
+                                    value = currentVal,
+                                    onValueChange = { initialCells[col.key] = it },
+                                    label = col.label,
+                                    allowBlank = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "custom_time_${col.key}"
+                                )
+                            }
+                            "NUMBER" -> {
+                                OutlinedTextField(
+                                    value = currentVal,
+                                    onValueChange = { initialCells[col.key] = InputSanitizers.filterDecimalInput(it) },
+                                    label = { Text(col.label) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            else -> {
+                                OutlinedTextField(
+                                    value = currentVal,
+                                    onValueChange = { initialCells[col.key] = it },
+                                    label = { Text(col.label) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -318,7 +357,16 @@ fun CustomTrackerScreen(
                 }
             },
             confirmButton = {
+                val allCellsValid = columns.all { col ->
+                    val cellVal = initialCells[col.key].orEmpty()
+                    when (col.type) {
+                        "DATE" -> InputSanitizers.isValidIsoDate(cellVal, allowBlank = true)
+                        "TIME" -> InputSanitizers.isValidTime24(cellVal, allowBlank = true)
+                        else -> true
+                    }
+                }
                 TextButton(
+                    enabled = allCellsValid,
                     onClick = {
                         val cleaned = initialCells.mapValues { it.value.trim() }
                         val firstNum = columns.firstOrNull { it.type == "NUMBER" }?.let { cleaned[it.key]?.toDoubleOrNull() }
@@ -397,7 +445,7 @@ fun CustomTrackerScreen(
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("TEXT", "NUMBER", "DATE", "CHECK").forEach { t ->
+                        listOf("TEXT", "NUMBER", "DATE", "TIME", "CHECK").forEach { t ->
                             FilterChip(selected = newColType == t, onClick = { newColType = t }, label = { Text(t) })
                         }
                     }

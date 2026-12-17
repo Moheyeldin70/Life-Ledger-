@@ -25,8 +25,13 @@ import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.model.TutoringSession
+import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.NavbarPosition
+import com.example.data.prefs.StartTab
+import com.example.data.prefs.UiDensity
 import com.example.data.prefs.UserSettings
 import com.example.i18n.stringsFor
 import com.example.pdf.PdfReportGenerator
@@ -347,6 +352,87 @@ class LifeLedgerViewModel(
     fun restoreHiddenBuiltinTrackers() = viewModelScope.launch {
         repo.settingsRepo.setHiddenBuiltinTrackers(emptyList())
         syncCurrentProfile()
+    }
+
+    fun setNavbarPosition(pos: NavbarPosition) = viewModelScope.launch {
+        repo.settingsRepo.setNavbarPosition(pos)
+        syncCurrentProfile()
+    }
+
+    fun setAccentPalette(palette: AccentPalette) = viewModelScope.launch {
+        repo.settingsRepo.setAccentPalette(palette)
+        syncCurrentProfile()
+    }
+
+    fun setUiDensity(density: UiDensity) = viewModelScope.launch {
+        repo.settingsRepo.setUiDensity(density)
+        syncCurrentProfile()
+    }
+
+    fun setCornerStyle(style: CornerStyle) = viewModelScope.launch {
+        repo.settingsRepo.setCornerStyle(style)
+        syncCurrentProfile()
+    }
+
+    fun setStartTab(tab: StartTab) = viewModelScope.launch {
+        repo.settingsRepo.setStartTab(tab)
+        syncCurrentProfile()
+    }
+
+    fun setShowTopBarLangToggle(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowTopBarLangToggle(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowTopBarThemeToggle(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowTopBarThemeToggle(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardQuickActions(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardQuickActions(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardKpis(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardKpis(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardCashflowChart(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardCashflowChart(show)
+        syncCurrentProfile()
+    }
+
+    fun setConfirmBeforeDelete(confirm: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setConfirmBeforeDelete(confirm)
+        syncCurrentProfile()
+    }
+
+    fun setWeekStartDay(day: Int) = viewModelScope.launch {
+        repo.settingsRepo.setWeekStartDay(day)
+        syncCurrentProfile()
+    }
+
+    fun setDefaultRevisionMinutes(minutes: Int) = viewModelScope.launch {
+        repo.settingsRepo.setDefaultRevisionMinutes(minutes)
+        syncCurrentProfile()
+    }
+
+    fun setDefaultReportPeriod(period: String) = viewModelScope.launch {
+        repo.settingsRepo.setDefaultReportPeriod(period)
+        syncCurrentProfile()
+    }
+
+    fun setDefaultReportMode(mode: String) = viewModelScope.launch {
+        repo.settingsRepo.setDefaultReportMode(mode)
+        syncCurrentProfile()
+    }
+
+    fun resetCustomizationToDefaults() = viewModelScope.launch {
+        repo.settingsRepo.resetCustomizationToDefaults()
+        syncCurrentProfile()
+        _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).appearanceResetNotice)
     }
 
     // --- Todos ---

@@ -37,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -66,7 +65,9 @@ import com.example.pdf.ReportMode
 import com.example.pdf.ReportPeriod
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.CrimsonError
 import java.io.File
@@ -85,8 +86,16 @@ fun ReportsScreen(
     val context = LocalContext.current
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
-    var selectedPeriod by remember { mutableStateOf(ReportPeriod.WEEK) }
-    var selectedMode by remember { mutableStateOf(ReportMode.BRIEF) }
+    var selectedPeriod by remember(state.settings.defaultReportPeriod) {
+        mutableStateOf(
+            ReportPeriod.entries.firstOrNull { it.name == state.settings.defaultReportPeriod } ?: ReportPeriod.WEEK
+        )
+    }
+    var selectedMode by remember(state.settings.defaultReportMode) {
+        mutableStateOf(
+            ReportMode.entries.firstOrNull { it.name == state.settings.defaultReportMode } ?: ReportMode.BRIEF
+        )
+    }
     var refDate by remember { mutableStateOf(today) }
 
     var previewingReport by remember { mutableStateOf<GeneratedReport?>(null) }
@@ -167,18 +176,18 @@ fun ReportsScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                DatePickerField(
                     value = refDate,
                     onValueChange = { refDate = it },
-                    label = { Text("${strings.dayLabel} (YYYY-MM-DD)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("report_ref_date_input")
+                    label = strings.dayLabel,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "report_ref_date_input"
                 )
 
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { onGenerateReport(selectedPeriod, selectedMode, refDate) },
-                    enabled = !state.isGeneratingPdf,
+                    enabled = !state.isGeneratingPdf && InputSanitizers.isValidIsoDate(refDate),
                     modifier = Modifier.fillMaxWidth().testTag("generate_pdf_button")
                 ) {
                     if (state.isGeneratingPdf) {

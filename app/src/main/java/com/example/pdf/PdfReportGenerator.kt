@@ -169,13 +169,29 @@ class PdfReportGenerator(private val context: Context) {
         val customRowsByTable = snapshot.customTrackerRows.groupBy { it.tableId }
 
         // Executive KPI Callout Grid
+        val kpiTitle = when (snapshot.language) {
+            AppLanguage.AR -> "ملخص المؤشرات الرئيسية"
+            AppLanguage.JA -> "主要指標サマリー"
+            AppLanguage.FR -> "Résumé des indicateurs clés"
+            AppLanguage.ES -> "Resumen de indicadores clave"
+            AppLanguage.DE -> "Wichtigste Kennzahlen"
+            AppLanguage.TR -> "Temel Gösterge Özeti"
+            AppLanguage.ZH -> "核心指标摘要"
+            AppLanguage.EN -> "Executive KPI Summary"
+        }
+        val streakText = when (snapshot.language) {
+            AppLanguage.AR -> "${snapshot.currentStreak} يوم (الأفضل ${snapshot.bestStreak})"
+            AppLanguage.JA -> "${snapshot.currentStreak}日 (最高 ${snapshot.bestStreak}日)"
+            AppLanguage.ZH -> "${snapshot.currentStreak}天 (最佳 ${snapshot.bestStreak}天)"
+            else -> "${snapshot.currentStreak}d (Best ${snapshot.bestStreak}d)"
+        }
         sections.add(
             PdfSection.KpiGrid(
-                title = if (isRtl) "ملخص المؤشرات الرئيسية" else if (snapshot.language == AppLanguage.JA) "主要指標サマリー" else "Executive KPI Summary",
+                title = kpiTitle,
                 cards = listOf(
                     snapshot.strings.netBalance to String.format(Locale.US, "%.0f %s", netBalance, cur),
                     snapshot.strings.pendingTasks to "$completedTodos / ${periodTodos.size}",
-                    snapshot.strings.habitStreak to if (isRtl) "${snapshot.currentStreak} يوم (الأفضل ${snapshot.bestStreak})" else if (snapshot.language == AppLanguage.JA) "${snapshot.currentStreak}日 (最高 ${snapshot.bestStreak}日)" else "${snapshot.currentStreak}d (Best ${snapshot.bestStreak}d)",
+                    snapshot.strings.habitStreak to streakText,
                     snapshot.strings.revisionProgress to "$revDone / $revTotal",
                     snapshot.strings.currentWeight to (latestFitness?.let { String.format(Locale.US, "%.1f kg (BMI %.1f)", it.weightKg, it.bmi) } ?: "—"),
                     snapshot.strings.japanTotal to String.format(Locale.US, "%.0f ¥ (%.0f %s)", japanTotalYen, japanTotalEgp, cur)
@@ -184,30 +200,44 @@ class PdfReportGenerator(private val context: Context) {
         )
 
         if (snapshot.mode == ReportMode.BRIEF) {
+            val cashflowLine = "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}"
+            val openTodos = periodTodos.count { !it.isCompleted }
+            val activeClasses = snapshot.tutoringSessions.count { !it.isFreeBlock }
+            val freeWindows = snapshot.tutoringSessions.count { it.isFreeBlock }
+            val mediaDone = snapshot.mediaItems.count { it.status == "COMPLETED" }
+            val mediaWatching = snapshot.mediaItems.count { it.status == "WATCHING" }
             val highlightLines = when (snapshot.language) {
                 AppLanguage.AR -> mutableListOf(
-                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
-                    "${snapshot.strings.todaysTasks}: $completedTodos مكتملة، ${periodTodos.count { !it.isCompleted }} قيد التنفيذ",
+                    cashflowLine,
+                    "${snapshot.strings.todaysTasks}: $completedTodos مكتملة، $openTodos قيد التنفيذ",
                     "${snapshot.strings.trackerRevisionTitle}: إنجاز $revDone من $revTotal جلسة",
                     "${snapshot.strings.trackerHabitTitle}: سلسلة ${snapshot.currentStreak} يوم ($cleanDaysInPeriod سجل نظيف في الفترة)",
-                    "${snapshot.strings.trackerTutoringTitle}: ${snapshot.tutoringSessions.count { !it.isFreeBlock }} حصص نشطة، ${snapshot.tutoringSessions.count { it.isFreeBlock }} فترات فراغ",
-                    "${snapshot.strings.trackerMediaTitle}: ${snapshot.mediaItems.count { it.status == "COMPLETED" }} مكتمل، ${snapshot.mediaItems.count { it.status == "WATCHING" }} قيد المتابعة"
+                    "${snapshot.strings.trackerTutoringTitle}: $activeClasses حصص نشطة، $freeWindows فترات فراغ",
+                    "${snapshot.strings.trackerMediaTitle}: $mediaDone مكتمل، $mediaWatching قيد المتابعة"
                 )
                 AppLanguage.JA -> mutableListOf(
-                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
-                    "${snapshot.strings.todaysTasks}: 完了 $completedTodos 件、未完了 ${periodTodos.count { !it.isCompleted }} 件",
+                    cashflowLine,
+                    "${snapshot.strings.todaysTasks}: 完了 $completedTodos 件、未完了 $openTodos 件",
                     "${snapshot.strings.trackerRevisionTitle}: $revDone / $revTotal 枠完了",
                     "${snapshot.strings.trackerHabitTitle}: 継続 ${snapshot.currentStreak} 日 (期間内達成 $cleanDaysInPeriod 件)",
-                    "${snapshot.strings.trackerTutoringTitle}: 授業 ${snapshot.tutoringSessions.count { !it.isFreeBlock }} 件、空き枠 ${snapshot.tutoringSessions.count { it.isFreeBlock }} 件",
-                    "${snapshot.strings.trackerMediaTitle}: 完了 ${snapshot.mediaItems.count { it.status == "COMPLETED" }} 件、視聴中 ${snapshot.mediaItems.count { it.status == "WATCHING" }} 件"
+                    "${snapshot.strings.trackerTutoringTitle}: 授業 $activeClasses 件、空き枠 $freeWindows 件",
+                    "${snapshot.strings.trackerMediaTitle}: 完了 $mediaDone 件、視聴中 $mediaWatching 件"
                 )
-                AppLanguage.EN -> mutableListOf(
-                    "${snapshot.strings.incomeLabel}: ${String.format(Locale.US, "%.0f %s", totalIncome, cur)} | ${snapshot.strings.expenseLabel}: ${String.format(Locale.US, "%.0f %s", totalExpense, cur)} | ${snapshot.strings.remainingLabel}: ${String.format(Locale.US, "%.0f %s", netBalance, cur)}",
-                    "${snapshot.strings.todaysTasks}: $completedTodos completed, ${periodTodos.count { !it.isCompleted }} pending",
-                    "${snapshot.strings.trackerRevisionTitle}: $revDone of $revTotal blocks completed",
-                    "${snapshot.strings.trackerHabitTitle}: ${snapshot.currentStreak} clean streak ($cleanDaysInPeriod logs in period)",
-                    "${snapshot.strings.trackerTutoringTitle}: ${snapshot.tutoringSessions.count { !it.isFreeBlock }} active classes, ${snapshot.tutoringSessions.count { it.isFreeBlock }} free windows",
-                    "${snapshot.strings.trackerMediaTitle}: ${snapshot.mediaItems.count { it.status == "COMPLETED" }} completed, ${snapshot.mediaItems.count { it.status == "WATCHING" }} in progress"
+                AppLanguage.ZH -> mutableListOf(
+                    cashflowLine,
+                    "${snapshot.strings.todaysTasks}: 已完成 $completedTodos 项，待办 $openTodos 项",
+                    "${snapshot.strings.trackerRevisionTitle}: 已完成 $revDone / $revTotal 节",
+                    "${snapshot.strings.trackerHabitTitle}: 连续 ${snapshot.currentStreak} 天（本周期 $cleanDaysInPeriod 次打卡）",
+                    "${snapshot.strings.trackerTutoringTitle}: $activeClasses 节课程，$freeWindows 个空闲时段",
+                    "${snapshot.strings.trackerMediaTitle}: 已完成 $mediaDone 部，进行中 $mediaWatching 部"
+                )
+                else -> mutableListOf(
+                    cashflowLine,
+                    "${snapshot.strings.todaysTasks}: $completedTodos/${periodTodos.size}",
+                    "${snapshot.strings.trackerRevisionTitle}: $revDone / $revTotal",
+                    "${snapshot.strings.trackerHabitTitle}: ${snapshot.currentStreak} ($cleanDaysInPeriod)",
+                    "${snapshot.strings.trackerTutoringTitle}: $activeClasses / $freeWindows",
+                    "${snapshot.strings.trackerMediaTitle}: $mediaDone / $mediaWatching"
                 )
             }
             if (snapshot.customTrackerTables.isNotEmpty()) {
@@ -215,13 +245,23 @@ class PdfReportGenerator(private val context: Context) {
                 val customSummary = when (snapshot.language) {
                     AppLanguage.AR -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} جداول ($totalCustomRows صف)"
                     AppLanguage.JA -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} 表 ($totalCustomRows 行)"
-                    AppLanguage.EN -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} tables ($totalCustomRows rows)"
+                    AppLanguage.ZH -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} 张表 ($totalCustomRows 行)"
+                    else -> "${snapshot.strings.customTrackersSection}: ${snapshot.customTrackerTables.size} ($totalCustomRows)"
                 }
                 highlightLines.add(customSummary)
             }
             sections.add(
                 PdfSection.BulletCard(
-                    title = if (isRtl) "أبرز الملاحظات التنفيذية" else if (snapshot.language == AppLanguage.JA) "エグゼクティブハイライト" else "Executive Highlights",
+                    title = when (snapshot.language) {
+                        AppLanguage.AR -> "أبرز الملاحظات التنفيذية"
+                        AppLanguage.JA -> "エグゼクティブハイライト"
+                        AppLanguage.ZH -> "核心摘要亮点"
+                        AppLanguage.FR -> "Points clés"
+                        AppLanguage.ES -> "Aspectos clave"
+                        AppLanguage.DE -> "Wichtige Punkte"
+                        AppLanguage.TR -> "Öne Çıkanlar"
+                        AppLanguage.EN -> "Executive Highlights"
+                    },
                     lines = highlightLines
                 )
             )
@@ -229,10 +269,24 @@ class PdfReportGenerator(private val context: Context) {
             if (topOpen.isNotEmpty()) {
                 sections.add(
                     PdfSection.TableSection(
-                        title = if (isRtl) "أهم المهام القادمة" else if (snapshot.language == AppLanguage.JA) "優先課題リスト" else "Top Priority Open Tasks",
+                        title = when (snapshot.language) {
+                            AppLanguage.AR -> "أهم المهام القادمة"
+                            AppLanguage.JA -> "優先課題リスト"
+                            AppLanguage.ZH -> "优先待办任务"
+                            AppLanguage.FR -> "Tâches prioritaires"
+                            AppLanguage.ES -> "Tareas prioritarias"
+                            AppLanguage.DE -> "Prioritäre Aufgaben"
+                            AppLanguage.TR -> "Öncelikli Görevler"
+                            AppLanguage.EN -> "Top Priority Open Tasks"
+                        },
                         headers = when (snapshot.language) {
                             AppLanguage.AR -> listOf("المهمة", "التصنيف", "الأولوية", "التاريخ")
                             AppLanguage.JA -> listOf("課題名", "分類", "優先度", "期限")
+                            AppLanguage.ZH -> listOf("任务", "分类", "优先级", "截止")
+                            AppLanguage.FR -> listOf("Titre", "Catégorie", "Priorité", "Échéance")
+                            AppLanguage.ES -> listOf("Título", "Categoría", "Prioridad", "Fecha")
+                            AppLanguage.DE -> listOf("Titel", "Kategorie", "Priorität", "Fällig")
+                            AppLanguage.TR -> listOf("Başlık", "Kategori", "Öncelik", "Tarih")
                             AppLanguage.EN -> listOf("Title", "Category", "Priority", "Due")
                         },
                         rows = topOpen.map { listOf(it.title, it.category, it.priority, it.dueDate.ifBlank { "-" }) }
@@ -657,11 +711,21 @@ class PdfReportGenerator(private val context: Context) {
         val userRow = when (language) {
             AppLanguage.AR -> "المستخدم: $userName   |   رقم التقرير: $reportCode"
             AppLanguage.JA -> "作成者: $userName   |   管理番号: $reportCode"
+            AppLanguage.FR -> "Utilisateur : $userName   |   ID : $reportCode"
+            AppLanguage.ES -> "Usuario: $userName   |   ID: $reportCode"
+            AppLanguage.DE -> "Nutzer: $userName   |   Berichts-ID: $reportCode"
+            AppLanguage.TR -> "Kullanıcı: $userName   |   Rapor ID: $reportCode"
+            AppLanguage.ZH -> "用户：$userName   |   编号：$reportCode"
             AppLanguage.EN -> "User: $userName   |   Report ID: $reportCode"
         }
         val issuedRow = when (language) {
             AppLanguage.AR -> "تاريخ الإصدار: $issueTs   |   الفترة: $coveredRange"
             AppLanguage.JA -> "発行日時: $issueTs   |   対象期間: $coveredRange"
+            AppLanguage.FR -> "Émis le : $issueTs   |   Période : $coveredRange"
+            AppLanguage.ES -> "Emitido: $issueTs   |   Período: $coveredRange"
+            AppLanguage.DE -> "Erstellt: $issueTs   |   Zeitraum: $coveredRange"
+            AppLanguage.TR -> "Tarih: $issueTs   |   Dönem: $coveredRange"
+            AppLanguage.ZH -> "生成时间：$issueTs   |   范围：$coveredRange"
             AppLanguage.EN -> "Issued: $issueTs   |   Period Covered: $coveredRange"
         }
 
@@ -682,12 +746,14 @@ class PdfReportGenerator(private val context: Context) {
         val leftLabel = when (language) {
             AppLanguage.AR -> "تقرير دفتر الحياة الشخصي • $reportCode"
             AppLanguage.JA -> "生活台帳 個人レポート • $reportCode"
-            AppLanguage.EN -> "LifeLedger Personal Report • $reportCode"
+            AppLanguage.ZH -> "生活账本个人报告 • $reportCode"
+            else -> "LifeLedger • $reportCode"
         }
         val pageLabel = when (language) {
             AppLanguage.AR -> "صفحة $pageNum من $totalPages"
             AppLanguage.JA -> "$pageNum / $totalPages ページ"
-            AppLanguage.EN -> "Page $pageNum of $totalPages"
+            AppLanguage.ZH -> "第 $pageNum / $totalPages 页"
+            else -> "$pageNum / $totalPages"
         }
         canvas.drawText(leftLabel, MARGIN, y + 6f, footerPaint)
         val w = footerPaint.measureText(pageLabel)

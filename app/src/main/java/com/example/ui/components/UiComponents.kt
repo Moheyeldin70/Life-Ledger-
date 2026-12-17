@@ -40,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -54,9 +56,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.prefs.UiDensity
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
+
+val LocalUiDensity = staticCompositionLocalOf { UiDensity.STANDARD }
+val LocalConfirmBeforeDelete = staticCompositionLocalOf { true }
 
 enum class TrackerViewMode(val key: String) {
     CARDS("CARDS"),
@@ -180,6 +186,11 @@ fun SectionCard(
     containerColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val pad = when (LocalUiDensity.current) {
+        UiDensity.COMPACT -> 10.dp
+        UiDensity.STANDARD -> 16.dp
+        UiDensity.SPACIOUS -> 22.dp
+    }
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -188,7 +199,7 @@ fun SectionCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(pad),
             content = content
         )
     }
@@ -204,6 +215,11 @@ fun KpiTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
+    val pad = when (LocalUiDensity.current) {
+        UiDensity.COMPACT -> 10.dp
+        UiDensity.STANDARD -> 14.dp
+        UiDensity.SPACIOUS -> 18.dp
+    }
     Card(
         modifier = modifier,
         onClick = onClick ?: {},
@@ -212,7 +228,7 @@ fun KpiTile(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(pad)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,6 +312,13 @@ fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    if (!LocalConfirmBeforeDelete.current) {
+        LaunchedEffect(Unit) {
+            onConfirm()
+            onDismiss()
+        }
+        return
+    }
     val strings = LocalAppStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,

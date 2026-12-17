@@ -41,13 +41,28 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() <= 100 &&
              data.email is string && data.email.size() <= 200 &&
-             data.language in ['EN', 'AR', 'JA'] &&
+             data.language in ['EN', 'AR', 'JA', 'FR', 'ES', 'DE', 'TR', 'ZH'] &&
              data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
              data.yenToEgpRate is number && data.yenToEgpRate > 0 && data.yenToEgpRate <= 10000 &&
              data.targetWeightKg is number && data.targetWeightKg >= 20 && data.targetWeightKg <= 400 &&
              (!('defaultCurrency' in data) || (data.defaultCurrency is string && data.defaultCurrency.size() <= 24)) &&
              (!('customHabitTypesJson' in data) || (data.customHabitTypesJson is string && data.customHabitTypesJson.size() <= 4000)) &&
-             (!('hiddenBuiltinTrackersJson' in data) || (data.hiddenBuiltinTrackersJson is string && data.hiddenBuiltinTrackersJson.size() <= 2000));
+             (!('hiddenBuiltinTrackersJson' in data) || (data.hiddenBuiltinTrackersJson is string && data.hiddenBuiltinTrackersJson.size() <= 2000)) &&
+             (!('navbarPosition' in data) || data.navbarPosition in ['AUTO', 'BOTTOM', 'TOP', 'LEFT', 'RIGHT']) &&
+             (!('accentPalette' in data) || data.accentPalette in ['OCEAN_TEAL', 'EMERALD_MINT', 'ROYAL_BLUE', 'AMETHYST', 'WARM_AMBER', 'CRIMSON_ROSE']) &&
+             (!('uiDensity' in data) || data.uiDensity in ['COMPACT', 'STANDARD', 'SPACIOUS']) &&
+             (!('cornerStyle' in data) || data.cornerStyle in ['SHARP', 'ROUNDED', 'PILL']) &&
+             (!('startTab' in data) || data.startTab in ['HOME', 'TASKS', 'TRACKERS', 'REPORTS']) &&
+             (!('showTopBarLangToggle' in data) || data.showTopBarLangToggle is bool) &&
+             (!('showTopBarThemeToggle' in data) || data.showTopBarThemeToggle is bool) &&
+             (!('showDashboardQuickActions' in data) || data.showDashboardQuickActions is bool) &&
+             (!('showDashboardKpis' in data) || data.showDashboardKpis is bool) &&
+             (!('showDashboardCashflowChart' in data) || data.showDashboardCashflowChart is bool) &&
+             (!('confirmBeforeDelete' in data) || data.confirmBeforeDelete is bool) &&
+             (!('weekStartDay' in data) || (data.weekStartDay is int && data.weekStartDay >= 0 && data.weekStartDay <= 6)) &&
+             (!('defaultRevisionMinutes' in data) || (data.defaultRevisionMinutes is int && data.defaultRevisionMinutes >= 5 && data.defaultRevisionMinutes <= 720)) &&
+             (!('defaultReportPeriod' in data) || data.defaultReportPeriod in ['DAY', 'WEEK', 'MONTH', 'YEAR']) &&
+             (!('defaultReportMode' in data) || data.defaultReportMode in ['BRIEF', 'DETAILED']);
     }
 
     function isValidTodo(data, userId) {
@@ -216,7 +231,15 @@ service cloud.firestore {
 
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg',
+                         'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson',
+                         'navbarPosition', 'accentPalette', 'uiDensity', 'cornerStyle', 'startTab',
+                         'showTopBarLangToggle', 'showTopBarThemeToggle', 'showDashboardQuickActions',
+                         'showDashboardKpis', 'showDashboardCashflowChart', 'confirmBeforeDelete',
+                         'weekStartDay', 'defaultRevisionMinutes', 'defaultReportPeriod', 'defaultReportMode',
+                         'createdAt', 'updatedAt'
+                       ]) &&
                        hasValidTimestampsOnCreate(incoming()) &&
                        isValidUserProfile(incoming(), userId);
 
@@ -224,7 +247,15 @@ service cloud.firestore {
                        isValidUserProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        hasValidTimestampsOnUpdate(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg', 'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'language', 'themeMode', 'yenToEgpRate', 'targetWeightKg',
+                         'defaultCurrency', 'customHabitTypesJson', 'hiddenBuiltinTrackersJson',
+                         'navbarPosition', 'accentPalette', 'uiDensity', 'cornerStyle', 'startTab',
+                         'showTopBarLangToggle', 'showTopBarThemeToggle', 'showDashboardQuickActions',
+                         'showDashboardKpis', 'showDashboardCashflowChart', 'confirmBeforeDelete',
+                         'weekStartDay', 'defaultRevisionMinutes', 'defaultReportPeriod', 'defaultReportMode',
+                         'updatedAt'
+                       ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
 

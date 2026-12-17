@@ -19,10 +19,12 @@ import com.example.data.prefs.UserSettings
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -140,6 +142,23 @@ class FirestoreSyncRepository(
         )
     }
 
+    private suspend fun docExists(docRef: DocumentReference): Boolean {
+        val snap = try {
+            docRef.get().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            try {
+                docRef.get(Source.CACHE).await()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return snap?.exists() == true
+    }
+
     suspend fun upsertUserProfile(
         userId: String,
         displayName: String,
@@ -160,20 +179,39 @@ class FirestoreSyncRepository(
                 "defaultCurrency" to settings.defaultCurrency.trim().ifBlank { "EGP" }.take(24),
                 "customHabitTypesJson" to settings.customHabitTypesJson.take(4000),
                 "hiddenBuiltinTrackersJson" to settings.hiddenBuiltinTrackersJson.take(2000),
+                "navbarPosition" to settings.navbarPosition.name,
+                "accentPalette" to settings.accentPalette.name,
+                "uiDensity" to settings.uiDensity.name,
+                "cornerStyle" to settings.cornerStyle.name,
+                "startTab" to settings.startTab.name,
+                "showTopBarLangToggle" to settings.showTopBarLangToggle,
+                "showTopBarThemeToggle" to settings.showTopBarThemeToggle,
+                "showDashboardQuickActions" to settings.showDashboardQuickActions,
+                "showDashboardKpis" to settings.showDashboardKpis,
+                "showDashboardCashflowChart" to settings.showDashboardCashflowChart,
+                "confirmBeforeDelete" to settings.confirmBeforeDelete,
+                "weekStartDay" to settings.weekStartDay.coerceIn(0, 6),
+                "defaultRevisionMinutes" to settings.defaultRevisionMinutes.coerceIn(5, 720),
+                "defaultReportPeriod" to settings.defaultReportPeriod,
+                "defaultReportMode" to settings.defaultReportMode,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            try {
-                docRef.update(updateMap).await()
-            } catch (e: FirebaseFirestoreException) {
-                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
-                    val createMap = updateMap + mapOf(
-                        "userId" to uid,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                    docRef.set(createMap).await()
-                } else {
-                    throw e
+            val createMap = updateMap + mapOf(
+                "userId" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (docExists(docRef)) {
+                try {
+                    docRef.update(updateMap).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        docRef.set(createMap).await()
+                    } else {
+                        throw e
+                    }
                 }
+            } else {
+                docRef.set(createMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -240,14 +278,18 @@ class FirestoreSyncRepository(
         return try {
             val uid = requireActiveUid(userId)
             val docRef = userDoc(uid).collection(collectionName).document(docId)
-            try {
-                docRef.update(updateMap).await()
-            } catch (e: FirebaseFirestoreException) {
-                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
-                    docRef.set(createMap).await()
-                } else {
-                    throw e
+            if (docExists(docRef)) {
+                try {
+                    docRef.update(updateMap).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        docRef.set(createMap).await()
+                    } else {
+                        throw e
+                    }
                 }
+            } else {
+                docRef.set(createMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -331,7 +373,15 @@ class FirestoreSyncRepository(
 
     suspend fun upsertHabitLog(userId: String, item: HabitLog): Result<Unit> {
         if (item.date.isBlank()) return Result.failure(IllegalArgumentException("Date required"))
-        return upsertDoc(userId, "habitLogs", item.date, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+        val normalizedDate = sanitizeDocId(item.date.trim())
+        val normalizedItem = item.copy(date = normalizedDate)
+        return upsertDoc(
+            userId,
+            "habitLogs",
+            normalizedDate,
+            normalizedItem.toFirestoreUpdateMap(),
+            normalizedItem.toFirestoreCreateMap(userId)
+        )
     }
     suspend fun deleteHabitLog(userId: String, date: String) = deleteDoc(userId, "habitLogs", date)
 

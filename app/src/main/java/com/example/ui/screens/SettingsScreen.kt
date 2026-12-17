@@ -2,7 +2,11 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,24 +20,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,14 +55,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.NavbarPosition
+import com.example.data.prefs.StartTab
+import com.example.data.prefs.UiDensity
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -65,8 +87,28 @@ fun SettingsScreen(
     onUpdateUserName: (String) -> Unit,
     onUpdateLanguage: (AppLanguage) -> Unit,
     onUpdateTheme: (AppThemeMode) -> Unit,
+    onUpdateAccentPalette: (AccentPalette) -> Unit,
+    onUpdateNavbarPosition: (NavbarPosition) -> Unit,
+    onUpdateUiDensity: (UiDensity) -> Unit,
+    onUpdateCornerStyle: (CornerStyle) -> Unit,
+    onUpdateStartTab: (StartTab) -> Unit,
+    onUpdateShowTopBarLangToggle: (Boolean) -> Unit,
+    onUpdateShowTopBarThemeToggle: (Boolean) -> Unit,
+    onUpdateShowDashboardQuickActions: (Boolean) -> Unit,
+    onUpdateShowDashboardKpis: (Boolean) -> Unit,
+    onUpdateShowDashboardCashflowChart: (Boolean) -> Unit,
+    onResetAppearance: () -> Unit,
     onUpdateHabitPin: (String) -> Unit,
+    onUpdateHabitDiscreteMode: (Boolean) -> Unit,
     onUpdateDefaultCurrency: (String) -> Unit,
+    onUpdateYenToEgpRate: (Double) -> Unit,
+    onUpdateTargetWeightKg: (Double) -> Unit,
+    onUpdateWeekStartDay: (Int) -> Unit,
+    onUpdateDefaultRevisionMinutes: (Int) -> Unit,
+    onUpdateDefaultReportPeriod: (String) -> Unit,
+    onUpdateDefaultReportMode: (String) -> Unit,
+    onUpdateConfirmBeforeDelete: (Boolean) -> Unit,
+    onRestoreHiddenTrackers: () -> Unit,
     onConnectGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit,
     onSyncNow: () -> Unit,
@@ -81,6 +123,9 @@ fun SettingsScreen(
     var nameInput by remember(state.settings.userName) { mutableStateOf(state.settings.userName) }
     var pinInput by remember(state.settings.habitPinCode) { mutableStateOf(state.settings.habitPinCode) }
     var currencyInput by remember(state.settings.defaultCurrency) { mutableStateOf(state.settings.defaultCurrency) }
+    var yenRateInput by remember(state.settings.yenToEgpRate) { mutableStateOf(state.settings.yenToEgpRate.toString()) }
+    var targetWeightInput by remember(state.settings.targetWeightKg) { mutableStateOf(state.settings.targetWeightKg.toString()) }
+    var revMinutesInput by remember(state.settings.defaultRevisionMinutes) { mutableStateOf(state.settings.defaultRevisionMinutes.toString()) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -126,7 +171,7 @@ fun SettingsScreen(
             Text(strings.settingsTitle, style = MaterialTheme.typography.headlineMedium)
         }
 
-        // Profile, Language & Theme
+        // 1. Profile & Languages
         item {
             SectionCard {
                 Text(strings.profileSection, style = MaterialTheme.typography.titleMedium)
@@ -145,7 +190,10 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(strings.languageLabel, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     AppLanguage.entries.forEach { lang ->
                         FilterChip(
                             selected = state.settings.language == lang,
@@ -154,6 +202,16 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("lang_chip_${lang.code}")
                         )
                     }
+                }
+            }
+        }
+
+        // 2. Layout & Appearance Customization (Navbar Position, Palette, Density, Corners, Visibility)
+        item {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(strings.customizationSection, style = MaterialTheme.typography.titleMedium)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -175,10 +233,309 @@ fun SettingsScreen(
                 }
 
                 Spacer(Modifier.height(12.dp))
+                Text(strings.accentPaletteLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AccentPalette.entries.forEach { palette ->
+                        val selected = state.settings.accentPalette == palette
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(palette.swatchHex),
+                            border = BorderStroke(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable { onUpdateAccentPalette(palette) }
+                                .testTag("palette_chip_${palette.name.lowercase()}")
+                        ) {
+                            if (selected) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = palette.name,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.navbarPositionLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        NavbarPosition.AUTO to strings.navPosAuto,
+                        NavbarPosition.BOTTOM to strings.navPosBottom,
+                        NavbarPosition.TOP to strings.navPosTop,
+                        NavbarPosition.LEFT to strings.navPosLeft,
+                        NavbarPosition.RIGHT to strings.navPosRight
+                    ).forEach { (pos, label) ->
+                        FilterChip(
+                            selected = state.settings.navbarPosition == pos,
+                            onClick = { onUpdateNavbarPosition(pos) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("navbar_pos_${pos.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.uiDensityLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        UiDensity.COMPACT to strings.densityCompact,
+                        UiDensity.STANDARD to strings.densityStandard,
+                        UiDensity.SPACIOUS to strings.densitySpacious
+                    ).forEach { (density, label) ->
+                        FilterChip(
+                            selected = state.settings.uiDensity == density,
+                            onClick = { onUpdateUiDensity(density) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("density_chip_${density.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.cornerStyleLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        CornerStyle.SHARP to strings.cornerSharp,
+                        CornerStyle.ROUNDED to strings.cornerRounded,
+                        CornerStyle.PILL to strings.cornerPill
+                    ).forEach { (style, label) ->
+                        FilterChip(
+                            selected = state.settings.cornerStyle == style,
+                            onClick = { onUpdateCornerStyle(style) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("corner_chip_${style.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.startTabLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        StartTab.HOME to strings.navHome,
+                        StartTab.TASKS to strings.navTasks,
+                        StartTab.TRACKERS to strings.navTrackers,
+                        StartTab.REPORTS to strings.navReports
+                    ).forEach { (tab, label) ->
+                        FilterChip(
+                            selected = state.settings.startTab == tab,
+                            onClick = { onUpdateStartTab(tab) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("start_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Spacer(Modifier.height(6.dp))
+
+                SettingsSwitchRow(
+                    label = strings.showTopBarLangLabel,
+                    checked = state.settings.showTopBarLangToggle,
+                    onCheckedChange = onUpdateShowTopBarLangToggle,
+                    testTag = "switch_topbar_lang"
+                )
+                SettingsSwitchRow(
+                    label = strings.showTopBarThemeLabel,
+                    checked = state.settings.showTopBarThemeToggle,
+                    onCheckedChange = onUpdateShowTopBarThemeToggle,
+                    testTag = "switch_topbar_theme"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashQuickActionsLabel,
+                    checked = state.settings.showDashboardQuickActions,
+                    onCheckedChange = onUpdateShowDashboardQuickActions,
+                    testTag = "switch_dash_quick"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashKpisLabel,
+                    checked = state.settings.showDashboardKpis,
+                    onCheckedChange = onUpdateShowDashboardKpis,
+                    testTag = "switch_dash_kpis"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashCashflowLabel,
+                    checked = state.settings.showDashboardCashflowChart,
+                    onCheckedChange = onUpdateShowDashboardCashflowChart,
+                    testTag = "switch_dash_cashflow"
+                )
+
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onResetAppearance,
+                    modifier = Modifier.fillMaxWidth().testTag("reset_appearance_button")
+                ) {
+                    Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.resetAppearanceButton)
+                }
+            }
+        }
+
+        // 3. Trackers & Workflow Defaults
+        item {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(strings.workflowSettingsSection, style = MaterialTheme.typography.titleMedium)
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currencyInput,
+                        onValueChange = {
+                            currencyInput = it.take(8)
+                            if (currencyInput.isNotBlank()) {
+                                onUpdateDefaultCurrency(currencyInput)
+                            }
+                        },
+                        label = { Text(strings.currencyLabel) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("default_currency_input")
+                    )
+                    OutlinedTextField(
+                        value = yenRateInput,
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterDecimalInput(raw, maxLength = 10)
+                            yenRateInput = clean
+                            clean.toDoubleOrNull()?.takeIf { it > 0.0 }?.let(onUpdateYenToEgpRate)
+                        },
+                        label = { Text("${strings.exchangeRateLabel} (¥)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("yen_rate_input")
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = targetWeightInput,
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterDecimalInput(raw, maxLength = 6)
+                            targetWeightInput = clean
+                            clean.toDoubleOrNull()?.takeIf { it > 0.0 }?.let(onUpdateTargetWeightKg)
+                        },
+                        label = { Text(strings.targetWeightLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("target_weight_input")
+                    )
+                    OutlinedTextField(
+                        value = revMinutesInput,
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterIntInput(raw, maxLength = 3)
+                            revMinutesInput = clean
+                            clean.toIntOrNull()?.takeIf { it in 5..720 }?.let(onUpdateDefaultRevisionMinutes)
+                        },
+                        label = { Text(strings.defaultRevisionMinutesLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("default_rev_minutes_input")
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.weekStartDayLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    strings.dayNamesShort.forEachIndexed { idx, dayName ->
+                        FilterChip(
+                            selected = state.settings.weekStartDay == idx,
+                            onClick = { onUpdateWeekStartDay(idx) },
+                            label = { Text(dayName) },
+                            modifier = Modifier.testTag("week_start_day_$idx")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.defaultReportPeriodLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "DAY" to strings.reportPeriodDay,
+                        "WEEK" to strings.reportPeriodWeek,
+                        "MONTH" to strings.reportPeriodMonth,
+                        "YEAR" to strings.reportPeriodYear
+                    ).forEach { (periodKey, label) ->
+                        FilterChip(
+                            selected = state.settings.defaultReportPeriod == periodKey,
+                            onClick = { onUpdateDefaultReportPeriod(periodKey) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("default_report_period_${periodKey.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(strings.defaultReportModeLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "BRIEF" to strings.reportModeBrief,
+                        "DETAILED" to strings.reportModeDetailed
+                    ).forEach { (modeKey, label) ->
+                        FilterChip(
+                            selected = state.settings.defaultReportMode == modeKey,
+                            onClick = { onUpdateDefaultReportMode(modeKey) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("default_report_mode_${modeKey.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Spacer(Modifier.height(6.dp))
+
+                SettingsSwitchRow(
+                    label = strings.confirmBeforeDeleteLabel,
+                    checked = state.settings.confirmBeforeDelete,
+                    onCheckedChange = onUpdateConfirmBeforeDelete,
+                    testTag = "switch_confirm_delete"
+                )
+                SettingsSwitchRow(
+                    label = strings.discreteModeLabel,
+                    checked = state.settings.habitDiscreteMode,
+                    onCheckedChange = onUpdateHabitDiscreteMode,
+                    testTag = "switch_habit_discrete"
+                )
+
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = {
-                        val cleaned = it.filter { ch -> ch.isDigit() }.take(4)
+                        val cleaned = InputSanitizers.filterIntInput(it, maxLength = 4)
                         pinInput = cleaned
                         if (cleaned.isEmpty() || cleaned.length == 4) {
                             onUpdateHabitPin(cleaned)
@@ -187,26 +544,24 @@ fun SettingsScreen(
                     label = { Text(strings.privacyPinLabel) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("habit_pin_input")
                 )
 
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = currencyInput,
-                    onValueChange = {
-                        currencyInput = it.take(8)
-                        if (currencyInput.isNotBlank()) {
-                            onUpdateDefaultCurrency(currencyInput)
-                        }
-                    },
-                    label = { Text(strings.currencyLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("default_currency_input")
-                )
+                if (state.settings.hiddenBuiltinTrackers().isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onRestoreHiddenTrackers,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_restore_hidden_trackers")
+                    ) {
+                        Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.restoreHiddenTrackers)
+                    }
+                }
             }
         }
 
-        // Google Account Cloud Sync & Backup
+        // 4. Google Account Cloud Sync & Backup
         item {
             SectionCard {
                 Row(
@@ -345,5 +700,35 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }

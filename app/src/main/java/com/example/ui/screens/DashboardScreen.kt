@@ -186,104 +186,108 @@ fun DashboardScreen(
         }
 
         // Quick Actions
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.quickActions,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AssistChip(
-                        onClick = onQuickAddTask,
-                        label = { Text(strings.addTask) },
-                        leadingIcon = { Icon(Icons.Filled.AddTask, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("quick_add_task_chip")
+        if (state.settings.showDashboardQuickActions) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.quickActions,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    AssistChip(
-                        onClick = onQuickAddExpense,
-                        label = { Text(strings.addExpense) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("quick_add_expense_chip")
-                    )
-                    AssistChip(
-                        onClick = onQuickLogFitness,
-                        label = { Text(strings.logMetric) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("quick_log_fitness_chip")
-                    )
-                    AssistChip(
-                        onClick = onQuickCheckInHabit,
-                        label = { Text(strings.checkInHabit) },
-                        leadingIcon = { Icon(Icons.Filled.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("quick_checkin_habit_chip")
-                    )
-                    AssistChip(
-                        onClick = onNavigateReports,
-                        label = { Text(strings.exportPdf) },
-                        leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("quick_export_pdf_chip")
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AssistChip(
+                            onClick = onQuickAddTask,
+                            label = { Text(strings.addTask) },
+                            leadingIcon = { Icon(Icons.Filled.AddTask, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_add_task_chip")
+                        )
+                        AssistChip(
+                            onClick = onQuickAddExpense,
+                            label = { Text(strings.addExpense) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_add_expense_chip")
+                        )
+                        AssistChip(
+                            onClick = onQuickLogFitness,
+                            label = { Text(strings.logMetric) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.DirectionsRun, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_log_fitness_chip")
+                        )
+                        AssistChip(
+                            onClick = onQuickCheckInHabit,
+                            label = { Text(strings.checkInHabit) },
+                            leadingIcon = { Icon(Icons.Filled.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_checkin_habit_chip")
+                        )
+                        AssistChip(
+                            onClick = onNavigateReports,
+                            label = { Text(strings.exportPdf) },
+                            leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_export_pdf_chip")
+                        )
+                    }
                 }
             }
         }
 
         // KPI Grid (Adaptive columns)
-        item {
-            val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
-            val kpis = listOf(
-                Triple(strings.netBalance, "${String.format(Locale.US, "%.0f", netBalance)} $cur", "${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}"),
-                Triple(strings.pendingTasks, "${openTodos.size}", "${state.todos.count { it.isCompleted }} / ${state.todos.size} done"),
-                Triple(strings.currentWeight, latestFit?.let { String.format(Locale.US, "%.1f kg", it.weightKg) } ?: "—", latestFit?.let { "BMI ${String.format(Locale.US, "%.1f", it.bmi)}" } ?: "No logs"),
-                Triple(strings.habitStreak, "${state.currentStreak}d", "${strings.bestStreakLabel}: ${state.bestStreak}d"),
-                Triple(strings.japanTotal, String.format(Locale.US, "%.0f", japanTotalYen), "${String.format(Locale.US, "%.0f", japanTotalEgp)} $cur"),
-                Triple(strings.revisionProgress, "$revDone / ${state.revisionBlocks.size}", "${(revDone * 100 / revTotal)}%"),
-                Triple(strings.mediaCompleted, "$mediaDone", "${state.mediaItems.size} tracked")
-            )
-            val icons = listOf(
-                Icons.Filled.Savings,
-                Icons.Filled.AddTask,
-                Icons.AutoMirrored.Filled.DirectionsRun,
-                Icons.Filled.LocalFireDepartment,
-                Icons.Filled.FlightTakeoff,
-                Icons.AutoMirrored.Filled.MenuBook,
-                Icons.Filled.Movie
-            )
-            val colors = listOf(
-                EmeraldSuccess,
-                MaterialTheme.colorScheme.primary,
-                CoralAccent,
-                WarmAmberSecondary,
-                Color(0xFF2563EB),
-                Color(0xFF7C3AED),
-                Color(0xFF0D9488)
-            )
-            val routes = listOf("budget", "tasks", "fitness", "habit", "japan", "revision", "media")
+        if (state.settings.showDashboardKpis) {
+            item {
+                val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
+                val kpis = listOf(
+                    Triple(strings.netBalance, "${String.format(Locale.US, "%.0f", netBalance)} $cur", "${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}"),
+                    Triple(strings.pendingTasks, "${openTodos.size}", "${state.todos.count { it.isCompleted }} / ${state.todos.size} done"),
+                    Triple(strings.currentWeight, latestFit?.let { String.format(Locale.US, "%.1f kg", it.weightKg) } ?: "—", latestFit?.let { "BMI ${String.format(Locale.US, "%.1f", it.bmi)}" } ?: "No logs"),
+                    Triple(strings.habitStreak, "${state.currentStreak}d", "${strings.bestStreakLabel}: ${state.bestStreak}d"),
+                    Triple(strings.japanTotal, String.format(Locale.US, "%.0f", japanTotalYen), "${String.format(Locale.US, "%.0f", japanTotalEgp)} $cur"),
+                    Triple(strings.revisionProgress, "$revDone / ${state.revisionBlocks.size}", "${(revDone * 100 / revTotal)}%"),
+                    Triple(strings.mediaCompleted, "$mediaDone", "${state.mediaItems.size} tracked")
+                )
+                val icons = listOf(
+                    Icons.Filled.Savings,
+                    Icons.Filled.AddTask,
+                    Icons.AutoMirrored.Filled.DirectionsRun,
+                    Icons.Filled.LocalFireDepartment,
+                    Icons.Filled.FlightTakeoff,
+                    Icons.AutoMirrored.Filled.MenuBook,
+                    Icons.Filled.Movie
+                )
+                val colors = listOf(
+                    EmeraldSuccess,
+                    MaterialTheme.colorScheme.primary,
+                    CoralAccent,
+                    WarmAmberSecondary,
+                    Color(0xFF2563EB),
+                    Color(0xFF7C3AED),
+                    Color(0xFF0D9488)
+                )
+                val routes = listOf("budget", "tasks", "fitness", "habit", "japan", "revision", "media")
 
-            val cols = if (isWideScreen) 3 else 2
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                kpis.chunked(cols).forEachIndexed { rowIdx, chunk ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        chunk.forEachIndexed { colIdx, (title, value, sub) ->
-                            val idx = rowIdx * cols + colIdx
-                            KpiTile(
-                                title = title,
-                                value = value,
-                                subtitle = sub,
-                                icon = icons[idx],
-                                accentColor = colors[idx],
-                                modifier = Modifier.weight(1f),
-                                onClick = { onOpenTracker(routes[idx]) }
-                            )
-                        }
-                        if (chunk.size < cols) {
-                            repeat(cols - chunk.size) { Spacer(Modifier.weight(1f)) }
+                val cols = if (isWideScreen) 3 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    kpis.chunked(cols).forEachIndexed { rowIdx, chunk ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            chunk.forEachIndexed { colIdx, (title, value, sub) ->
+                                val idx = rowIdx * cols + colIdx
+                                KpiTile(
+                                    title = title,
+                                    value = value,
+                                    subtitle = sub,
+                                    icon = icons[idx],
+                                    accentColor = colors[idx],
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onOpenTracker(routes[idx]) }
+                                )
+                            }
+                            if (chunk.size < cols) {
+                                repeat(cols - chunk.size) { Spacer(Modifier.weight(1f)) }
+                            }
                         }
                     }
                 }
@@ -291,30 +295,32 @@ fun DashboardScreen(
         }
 
         // Cashflow Visual Chart
-        item {
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(strings.cashflowLedgerTitle, style = MaterialTheme.typography.titleMedium)
-                    val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
-                    Text(
-                        text = "${String.format(Locale.US, "%.0f", netBalance)} $cur",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (netBalance >= 0) EmeraldSuccess else CrimsonError
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                CashflowBarChart(incomeTotal = totalIncome, expenseTotal = totalExpense)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}", style = MaterialTheme.typography.bodySmall, color = EmeraldSuccess)
-                    Text("${strings.expenseLabel}: ${String.format(Locale.US, "%.0f", totalExpense)}", style = MaterialTheme.typography.bodySmall, color = CrimsonError)
+        if (state.settings.showDashboardCashflowChart) {
+            item {
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.cashflowLedgerTitle, style = MaterialTheme.typography.titleMedium)
+                        val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
+                        Text(
+                            text = "${String.format(Locale.US, "%.0f", netBalance)} $cur",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (netBalance >= 0) EmeraldSuccess else CrimsonError
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    CashflowBarChart(incomeTotal = totalIncome, expenseTotal = totalExpense)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}", style = MaterialTheme.typography.bodySmall, color = EmeraldSuccess)
+                        Text("${strings.expenseLabel}: ${String.format(Locale.US, "%.0f", totalExpense)}", style = MaterialTheme.typography.bodySmall, color = CrimsonError)
+                    }
                 }
             }
         }

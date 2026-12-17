@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
 import com.example.data.prefs.AppLanguage
@@ -52,7 +54,9 @@ import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.CashflowBarChart
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -188,7 +192,7 @@ fun BudgetLedgerScreen(
                             val label = when (state.settings.language) {
                                 AppLanguage.AR -> rule.nameAr.ifBlank { rule.name }
                                 AppLanguage.JA -> rule.nameJa.ifBlank { rule.name }
-                                AppLanguage.EN -> rule.name
+                                else -> rule.name
                             }
                             val allocated = totalIncome * (rule.percentage / 100.0)
                             val ruleColor = Color(rule.colorHex)
@@ -333,9 +337,10 @@ fun BudgetLedgerScreen(
                     )
                     OutlinedTextField(
                         value = pctText,
-                        onValueChange = {
-                            pctText = it
-                            it.toDoubleOrNull()?.let { v -> pctSlider = v.coerceIn(0.0, 100.0) }
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterDecimalInput(raw, maxLength = 6)
+                            pctText = clean
+                            clean.toDoubleOrNull()?.let { v -> pctSlider = v.coerceIn(0.0, 100.0) }
                         },
                         label = { Text(strings.percentageLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -432,16 +437,32 @@ private fun CashflowDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.cashflowLedgerTitle else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = type == "INCOME", onClick = { type = "INCOME" }, label = { Text(strings.incomeLabel) })
                     FilterChip(selected = type == "EXPENSE", onClick = { type = "EXPENSE" }, label = { Text(strings.expenseLabel) })
                 }
-                OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DatePickerField(
+                    value = date,
+                    onValueChange = { date = it },
+                    label = strings.dayLabel,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "cashflow_date_input"
+                )
                 OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("Source / Item") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.4f))
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = InputSanitizers.filterDecimalInput(it) },
+                        label = { Text("Amount") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f)
+                    )
                     OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, modifier = Modifier.fillMaxWidth())
@@ -449,7 +470,10 @@ private fun CashflowDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = party.isNotBlank() && (amount.toDoubleOrNull() ?: -1.0) >= 0.0 && amount.isNotBlank(),
+                enabled = party.isNotBlank() &&
+                    InputSanitizers.isValidIsoDate(date) &&
+                    (amount.toDoubleOrNull() ?: -1.0) >= 0.0 &&
+                    amount.isNotBlank(),
                 onClick = {
                     val base = initial ?: CashflowEntry(date = date, type = type, partyOrItem = party, amount = 0.0)
                     onSave(

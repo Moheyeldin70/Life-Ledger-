@@ -164,7 +164,37 @@ data class AppStrings(
     val addColumnButton: String,
     val addRowButton: String,
     val startDateLabel: String,
-    val finishDateLabel: String
+    val finishDateLabel: String,
+    val customizationSection: String,
+    val navbarPositionLabel: String,
+    val navPosAuto: String,
+    val navPosBottom: String,
+    val navPosTop: String,
+    val navPosLeft: String,
+    val navPosRight: String,
+    val accentPaletteLabel: String,
+    val uiDensityLabel: String,
+    val densityCompact: String,
+    val densityStandard: String,
+    val densitySpacious: String,
+    val cornerStyleLabel: String,
+    val cornerSharp: String,
+    val cornerRounded: String,
+    val cornerPill: String,
+    val startTabLabel: String,
+    val showTopBarLangLabel: String,
+    val showTopBarThemeLabel: String,
+    val showDashQuickActionsLabel: String,
+    val showDashKpisLabel: String,
+    val showDashCashflowLabel: String,
+    val resetAppearanceButton: String,
+    val workflowSettingsSection: String,
+    val confirmBeforeDeleteLabel: String,
+    val weekStartDayLabel: String,
+    val defaultRevisionMinutesLabel: String,
+    val defaultReportPeriodLabel: String,
+    val defaultReportModeLabel: String,
+    val appearanceResetNotice: String
 )
 
 val EnglishStrings = AppStrings(
@@ -328,7 +358,37 @@ val EnglishStrings = AppStrings(
     addColumnButton = "Add Column",
     addRowButton = "Add Row",
     startDateLabel = "Start Date",
-    finishDateLabel = "Finish Date"
+    finishDateLabel = "Finish Date",
+    customizationSection = "Layout & Appearance Customization",
+    navbarPositionLabel = "Navigation Bar Position",
+    navPosAuto = "Auto",
+    navPosBottom = "Bottom",
+    navPosTop = "Top",
+    navPosLeft = "Left",
+    navPosRight = "Right",
+    accentPaletteLabel = "Accent Color Palette",
+    uiDensityLabel = "Card & Layout Density",
+    densityCompact = "Compact",
+    densityStandard = "Standard",
+    densitySpacious = "Spacious",
+    cornerStyleLabel = "Corner Radius Style",
+    cornerSharp = "Sharp",
+    cornerRounded = "Rounded",
+    cornerPill = "Pill",
+    startTabLabel = "Default Start Tab",
+    showTopBarLangLabel = "Show Language Button in Top Bar",
+    showTopBarThemeLabel = "Show Theme Button in Top Bar",
+    showDashQuickActionsLabel = "Show Quick Actions on Home",
+    showDashKpisLabel = "Show KPI Summary Cards on Home",
+    showDashCashflowLabel = "Show Cashflow Overview on Home",
+    resetAppearanceButton = "Reset Layout & Theme to Defaults",
+    workflowSettingsSection = "Trackers & Workflow Defaults",
+    confirmBeforeDeleteLabel = "Confirm Before Deleting Items",
+    weekStartDayLabel = "Week Starts On",
+    defaultRevisionMinutesLabel = "Default Revision Duration (min)",
+    defaultReportPeriodLabel = "Default Report Period",
+    defaultReportModeLabel = "Default Report Mode",
+    appearanceResetNotice = "Layout & appearance reset to defaults"
 )
 
 val ArabicStrings = AppStrings(
@@ -492,7 +552,37 @@ val ArabicStrings = AppStrings(
     addColumnButton = "إضافة عمود",
     addRowButton = "إضافة صف",
     startDateLabel = "تاريخ البدء",
-    finishDateLabel = "تاريخ الانتهاء"
+    finishDateLabel = "تاريخ الانتهاء",
+    customizationSection = "تخصيص الواجهة والمظهر",
+    navbarPositionLabel = "موضع شريط التنقل",
+    navPosAuto = "تلقائي",
+    navPosBottom = "أسفل",
+    navPosTop = "أعلى",
+    navPosLeft = "يسار",
+    navPosRight = "يمين",
+    accentPaletteLabel = "لوحة الألوان الأساسية",
+    uiDensityLabel = "كثافة التخطيط والمسافات",
+    densityCompact = "مضغوط",
+    densityStandard = "قياسي",
+    densitySpacious = "واسع",
+    cornerStyleLabel = "استدارة الحواف",
+    cornerSharp = "حادة",
+    cornerRounded = "دائرية",
+    cornerPill = "كبسولة",
+    startTabLabel = "الشاشة الافتراضية عند البدء",
+    showTopBarLangLabel = "إظهار زر اللغة في الشريط العلوي",
+    showTopBarThemeLabel = "إظهار زر المظهر في الشريط العلوي",
+    showDashQuickActionsLabel = "إظهار الإجراءات السريعة بالرئيسية",
+    showDashKpisLabel = "إظهار بطاقات المؤشرات بالرئيسية",
+    showDashCashflowLabel = "إظهار ملخص التدفق المالي بالرئيسية",
+    resetAppearanceButton = "إعادة تعيين المظهر والتخطيط",
+    workflowSettingsSection = "تفضيلات المتابعات وسير العمل",
+    confirmBeforeDeleteLabel = "طلب التأكيد قبل الحذف",
+    weekStartDayLabel = "بداية الأسبوع",
+    defaultRevisionMinutesLabel = "مدة جلسة المراجعة الافتراضية (دقيقة)",
+    defaultReportPeriodLabel = "فترة التقرير الافتراضية",
+    defaultReportModeLabel = "نمط التقرير الافتراضي",
+    appearanceResetNotice = "تمت استعادة المظهر والتخطيط الافتراضي"
 )
 
 val JapaneseStrings = AppStrings(
@@ -656,13 +746,48 @@ val JapaneseStrings = AppStrings(
     addColumnButton = "列を追加",
     addRowButton = "行を追加",
     startDateLabel = "開始日",
-    finishDateLabel = "完了日"
+    finishDateLabel = "完了日",
+    customizationSection = "配置・外観のカスタマイズ",
+    navbarPositionLabel = "ナビゲーションバーの位置",
+    navPosAuto = "自動",
+    navPosBottom = "下",
+    navPosTop = "上",
+    navPosLeft = "左",
+    navPosRight = "右",
+    accentPaletteLabel = "アクセントカラー",
+    uiDensityLabel = "表示密度・余白",
+    densityCompact = "コンパクト",
+    densityStandard = "標準",
+    densitySpacious = "ゆったり",
+    cornerStyleLabel = "角丸スタイル",
+    cornerSharp = "シャープ",
+    cornerRounded = "丸角",
+    cornerPill = "ピル型",
+    startTabLabel = "起動時の初期タブ",
+    showTopBarLangLabel = "上部バーに言語切替を表示",
+    showTopBarThemeLabel = "上部バーにテーマ切替を表示",
+    showDashQuickActionsLabel = "ホームにクイック操作を表示",
+    showDashKpisLabel = "ホームに主要指標カードを表示",
+    showDashCashflowLabel = "ホームに収支概要を表示",
+    resetAppearanceButton = "配置とテーマを初期化",
+    workflowSettingsSection = "記録帳と作業の既定設定",
+    confirmBeforeDeleteLabel = "削除前に確認ダイアログを表示",
+    weekStartDayLabel = "週の開始曜日",
+    defaultRevisionMinutesLabel = "標準復習時間（分）",
+    defaultReportPeriodLabel = "既定の報告書期間",
+    defaultReportModeLabel = "既定の報告書形式",
+    appearanceResetNotice = "配置と外観を初期設定に戻しました"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     AppLanguage.EN -> EnglishStrings
     AppLanguage.AR -> ArabicStrings
     AppLanguage.JA -> JapaneseStrings
+    AppLanguage.FR -> FrenchStrings
+    AppLanguage.ES -> SpanishStrings
+    AppLanguage.DE -> GermanStrings
+    AppLanguage.TR -> TurkishStrings
+    AppLanguage.ZH -> ChineseStrings
 }
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

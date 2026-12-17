@@ -46,11 +46,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.MediaItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -270,7 +274,10 @@ private fun MediaEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.trackerMediaTitle else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = type, onValueChange = { type = it }, label = { Text(strings.habitTypeLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -284,20 +291,60 @@ private fun MediaEditorDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text(strings.startDateLabel) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = finishDate, onValueChange = { finishDate = it }, label = { Text(strings.finishDateLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    DatePickerField(
+                        value = startDate,
+                        onValueChange = { startDate = it },
+                        label = strings.startDateLabel,
+                        allowBlank = true,
+                        modifier = Modifier.weight(1f),
+                        testTag = "media_start_date_input"
+                    )
+                    DatePickerField(
+                        value = finishDate,
+                        onValueChange = { finishDate = it },
+                        label = strings.finishDateLabel,
+                        allowBlank = true,
+                        modifier = Modifier.weight(1f),
+                        testTag = "media_finish_date_input"
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = completed, onValueChange = { completed = it }, label = { Text("Done") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = total, onValueChange = { total = it }, label = { Text("Total") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = rating, onValueChange = { rating = it }, label = { Text("1-10") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = completed,
+                        onValueChange = { completed = InputSanitizers.filterIntInput(it, 5) },
+                        label = { Text("Done") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = total,
+                        onValueChange = { total = InputSanitizers.filterIntInput(it, 5) },
+                        label = { Text("Total") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = rating,
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterIntInput(raw, 2)
+                            rating = if (clean.isEmpty() || (clean.toIntOrNull() ?: 99) <= 10) clean else "10"
+                        },
+                        label = { Text("1-10") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() &&
+                    InputSanitizers.isValidIsoDate(startDate, allowBlank = true) &&
+                    InputSanitizers.isValidIsoDate(finishDate, allowBlank = true),
                 onClick = {
                     val base = initial ?: MediaItem(title = title)
                     onSave(

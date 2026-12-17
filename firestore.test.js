@@ -63,7 +63,7 @@ test("Unauthenticated user cannot read or write any user profile or subcollectio
   );
 });
 
-test("Authenticated owner: user profile create, partial update, and security guards", async () => {
+test("Authenticated owner: user profile create, partial update, customization fields, and security guards", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = pastDate(10000);
 
@@ -76,17 +76,51 @@ test("Authenticated owner: user profile create, partial update, and security gua
       themeMode: "SYSTEM",
       yenToEgpRate: 0.33,
       targetWeightKg: 65.0,
+      navbarPosition: "TOP",
+      accentPalette: "ROYAL_BLUE",
+      uiDensity: "COMPACT",
+      cornerStyle: "PILL",
+      startTab: "TRACKERS",
+      showTopBarLangToggle: true,
+      showTopBarThemeToggle: false,
+      showDashboardQuickActions: true,
+      showDashboardKpis: true,
+      showDashboardCashflowChart: false,
+      confirmBeforeDelete: false,
+      weekStartDay: 6,
+      defaultRevisionMinutes: 45,
+      defaultReportPeriod: "MONTH",
+      defaultReportMode: "DETAILED",
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Partial update allowed fields succeeds
-  await assertSucceeds(
+  // Partial update allowed fields and new languages succeed
+  for (const lang of ["AR", "JA", "FR", "ES", "DE", "TR", "ZH"]) {
+    await assertSucceeds(
+      aliceDb.collection("users").doc(ALICE_UID).update({
+        displayName: "Alice M.",
+        language: lang,
+        navbarPosition: "LEFT",
+        updatedAt: pastDate(1000),
+      })
+    );
+  }
+
+  // Invalid navbarPosition fails
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      displayName: "Alice M.",
-      language: "AR",
-      updatedAt: pastDate(1000),
+      navbarPosition: "FLOATING",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Invalid language fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      language: "XX",
+      updatedAt: pastDate(500),
     })
   );
 

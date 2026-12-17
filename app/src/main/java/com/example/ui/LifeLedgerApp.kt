@@ -9,17 +9,20 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
@@ -31,6 +34,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,11 +43,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -73,10 +81,14 @@ import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutGoogleAccount
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.NavbarPosition
+import com.example.data.prefs.StartTab
 import com.example.data.prefs.UserSettings
 import com.example.data.prefs.UserSettingsRepository
 import com.example.i18n.LocalAppStrings
 import com.example.i18n.stringsFor
+import com.example.ui.components.LocalConfirmBeforeDelete
+import com.example.ui.components.LocalUiDensity
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ProductivityScreen
 import com.example.ui.screens.ReportsScreen
@@ -141,11 +153,15 @@ fun LifeLedgerApp() {
 
     CompositionLocalProvider(
         LocalAppStrings provides strings,
-        LocalLayoutDirection provides layoutDirection
+        LocalLayoutDirection provides layoutDirection,
+        LocalUiDensity provides rootSettings.uiDensity,
+        LocalConfirmBeforeDelete provides rootSettings.confirmBeforeDelete
     ) {
         LifeLedgerTheme(
             themeMode = rootSettings.themeMode,
-            language = rootSettings.language
+            language = rootSettings.language,
+            accentPalette = rootSettings.accentPalette,
+            cornerStyle = rootSettings.cornerStyle
         ) {
             val activeUser = currentUser
             val hasWorkspaceAccess = activeUser != null || rootSettings.skippedAuthOffline
@@ -214,6 +230,7 @@ fun LifeLedgerApp() {
                         )
                         MainWorkspaceScreen(
                             viewModel = viewModel,
+                            initialStartTab = rootSettings.startTab,
                             onConnectGoogle = triggerGoogleSignIn,
                             onSignOut = {
                                 signOutGoogleAccount(
@@ -238,13 +255,23 @@ fun LifeLedgerApp() {
 @Composable
 private fun MainWorkspaceScreen(
     viewModel: LifeLedgerViewModel,
+    initialStartTab: StartTab,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
 
-    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var currentTab by remember(state.settings.activeUserUid) {
+        mutableStateOf(
+            when (initialStartTab) {
+                StartTab.HOME -> AppTab.HOME
+                StartTab.TASKS -> AppTab.TASKS
+                StartTab.TRACKERS -> AppTab.TRACKERS
+                StartTab.REPORTS -> AppTab.REPORTS
+            }
+        )
+    }
     var activeTracker by remember { mutableStateOf(TrackerRoute.HUB) }
     var selectedCustomTableId by remember { mutableStateOf<String?>(null) }
     var quickAddTask by remember { mutableStateOf(false) }
@@ -282,44 +309,117 @@ private fun MainWorkspaceScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
+        val effectiveNavPosition = when (state.settings.navbarPosition) {
+            NavbarPosition.AUTO -> if (isWide) NavbarPosition.LEFT else NavbarPosition.BOTTOM
+            else -> state.settings.navbarPosition
+        }
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = { Text(strings.appTitle) },
-                    actions = {
-                        TextButton(
-                            onClick = {
-                                val next = when (state.settings.language) {
-                                    AppLanguage.EN -> AppLanguage.AR
-                                    AppLanguage.AR -> AppLanguage.JA
-                                    AppLanguage.JA -> AppLanguage.EN
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        title = { Text(strings.appTitle) },
+                        actions = {
+                            if (state.settings.showTopBarLangToggle) {
+                                var langMenuExpanded by remember { mutableStateOf(false) }
+                                Box {
+                                    TextButton(
+                                        onClick = { langMenuExpanded = true },
+                                        modifier = Modifier.testTag("topbar_language_toggle")
+                                    ) {
+                                        Text(state.settings.language.code.uppercase())
+                                    }
+                                    DropdownMenu(
+                                        expanded = langMenuExpanded,
+                                        onDismissRequest = { langMenuExpanded = false }
+                                    ) {
+                                        AppLanguage.entries.forEach { lang ->
+                                            DropdownMenuItem(
+                                                text = { Text("${lang.nativeLabel} (${lang.code.uppercase()})") },
+                                                trailingIcon = if (state.settings.language == lang) {
+                                                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                                                } else null,
+                                                onClick = {
+                                                    viewModel.setLanguage(lang)
+                                                    langMenuExpanded = false
+                                                },
+                                                modifier = Modifier.testTag("topbar_lang_${lang.code}")
+                                            )
+                                        }
+                                    }
                                 }
-                                viewModel.setLanguage(next)
-                            },
-                            modifier = Modifier.testTag("topbar_language_toggle")
-                        ) {
-                            Text(state.settings.language.code.uppercase())
+                            }
+                            if (state.settings.showTopBarThemeToggle) {
+                                IconButton(
+                                    onClick = {
+                                        val nextTheme = if (state.settings.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                        viewModel.setThemeMode(nextTheme)
+                                    },
+                                    modifier = Modifier.testTag("topbar_theme_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.settings.themeMode == AppThemeMode.DARK) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                        contentDescription = strings.themeLabel
+                                    )
+                                }
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                val nextTheme = if (state.settings.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
-                                viewModel.setThemeMode(nextTheme)
-                            },
-                            modifier = Modifier.testTag("topbar_theme_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (state.settings.themeMode == AppThemeMode.DARK) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                contentDescription = strings.themeLabel
-                            )
+                    )
+                    if (effectiveNavPosition == NavbarPosition.TOP) {
+                        val selectedIndex = navItems.indexOfFirst { it.tab == currentTab }.coerceAtLeast(0)
+                        if (isWide) {
+                            PrimaryTabRow(selectedTabIndex = selectedIndex) {
+                                navItems.forEach { item ->
+                                    val selected = currentTab == item.tab
+                                    Tab(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = item.tab
+                                            if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        text = { Text(item.label, maxLines = 1) },
+                                        modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        } else {
+                            PrimaryScrollableTabRow(
+                                selectedTabIndex = selectedIndex,
+                                edgePadding = 8.dp
+                            ) {
+                                navItems.forEach { item ->
+                                    val selected = currentTab == item.tab
+                                    Tab(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = item.tab
+                                            if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        text = { Text(item.label, maxLines = 1) },
+                                        modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                    )
+                                }
+                            }
                         }
                     }
-                )
+                }
             },
             bottomBar = {
-                if (!isWide) {
+                if (effectiveNavPosition == NavbarPosition.BOTTOM) {
                     NavigationBar {
                         navItems.forEach { item ->
                             val selected = currentTab == item.tab
@@ -343,127 +443,183 @@ private fun MainWorkspaceScreen(
                 }
             }
         ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (isWide) {
-                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                        navItems.forEach { item ->
-                            val selected = currentTab == item.tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = {
-                                    currentTab = item.tab
-                                    if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = item.label
+            val currentLayoutDir = LocalLayoutDirection.current
+            val railRowLayoutDir = if (effectiveNavPosition == NavbarPosition.LEFT || effectiveNavPosition == NavbarPosition.RIGHT) {
+                LayoutDirection.Ltr
+            } else {
+                currentLayoutDir
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides railRowLayoutDir) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (effectiveNavPosition == NavbarPosition.LEFT) {
+                        NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                            navItems.forEach { item ->
+                                val selected = currentTab == item.tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        currentTab = item.tab
+                                        if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.label
+                                        )
+                                    },
+                                    label = { Text(item.label, maxLines = 1) },
+                                    modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
+
+                    CompositionLocalProvider(LocalLayoutDirection provides currentLayoutDir) {
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
+                                when (currentTab) {
+                                    AppTab.HOME -> DashboardScreen(
+                                        state = state,
+                                        isWideScreen = isWide,
+                                        onQuickAddTask = {
+                                            quickAddTask = true
+                                            currentTab = AppTab.TASKS
+                                        },
+                                        onQuickAddExpense = {
+                                            quickAddExpense = true
+                                            activeTracker = TrackerRoute.BUDGET
+                                            currentTab = AppTab.TRACKERS
+                                        },
+                                        onQuickLogFitness = {
+                                            quickAddFitness = true
+                                            activeTracker = TrackerRoute.FITNESS
+                                            currentTab = AppTab.TRACKERS
+                                        },
+                                        onQuickCheckInHabit = { viewModel.markCleanToday("") },
+                                        onNavigateReports = { currentTab = AppTab.REPORTS },
+                                        onOpenTracker = { route ->
+                                            when (route) {
+                                                "tasks" -> currentTab = AppTab.TASKS
+                                                "japan" -> { activeTracker = TrackerRoute.JAPAN; currentTab = AppTab.TRACKERS }
+                                                "budget" -> { activeTracker = TrackerRoute.BUDGET; currentTab = AppTab.TRACKERS }
+                                                "fitness" -> { activeTracker = TrackerRoute.FITNESS; currentTab = AppTab.TRACKERS }
+                                                "revision" -> { activeTracker = TrackerRoute.REVISION; currentTab = AppTab.TRACKERS }
+                                                "habit" -> { activeTracker = TrackerRoute.HABIT; currentTab = AppTab.TRACKERS }
+                                                "media" -> { activeTracker = TrackerRoute.MEDIA; currentTab = AppTab.TRACKERS }
+                                            }
+                                        },
+                                        onToggleTodo = viewModel::toggleTodo,
+                                        onToggleRevision = viewModel::toggleRevisionBlock
                                     )
-                                },
-                                label = { Text(item.label) }
-                            )
+
+                                    AppTab.TASKS -> ProductivityScreen(
+                                        state = state,
+                                        openAddTodoDialogInitially = quickAddTask,
+                                        onConsumedInitialDialog = { quickAddTask = false },
+                                        onUpsertTodo = viewModel::upsertTodo,
+                                        onToggleTodo = viewModel::toggleTodo,
+                                        onDeleteTodo = viewModel::deleteTodo,
+                                        onUpsertPlannerBlock = viewModel::upsertPlannerBlock,
+                                        onTogglePlannerBlock = viewModel::togglePlannerBlock,
+                                        onDeletePlannerBlock = viewModel::deletePlannerBlock
+                                    )
+
+                                    AppTab.TRACKERS -> TrackersHubScreen(
+                                        state = state,
+                                        activeTracker = activeTracker,
+                                        selectedCustomTableId = selectedCustomTableId,
+                                        openAddExpenseInitially = quickAddExpense,
+                                        openAddFitnessInitially = quickAddFitness,
+                                        onConsumedQuickDialog = {
+                                            quickAddExpense = false
+                                            quickAddFitness = false
+                                        },
+                                        onSelectTracker = {
+                                            activeTracker = it
+                                            if (it != TrackerRoute.CUSTOM) selectedCustomTableId = null
+                                        },
+                                        onSelectCustomTable = { tableId ->
+                                            selectedCustomTableId = tableId
+                                            activeTracker = TrackerRoute.CUSTOM
+                                        },
+                                        viewModel = viewModel
+                                    )
+
+                                    AppTab.REPORTS -> ReportsScreen(
+                                        state = state,
+                                        onGenerateReport = viewModel::generatePdfReport,
+                                        onDeleteReport = viewModel::deleteGeneratedReport
+                                    )
+
+                                    AppTab.SETTINGS -> SettingsScreen(
+                                        state = state,
+                                        onUpdateUserName = viewModel::setUserName,
+                                        onUpdateLanguage = viewModel::setLanguage,
+                                        onUpdateTheme = viewModel::setThemeMode,
+                                        onUpdateAccentPalette = viewModel::setAccentPalette,
+                                        onUpdateNavbarPosition = viewModel::setNavbarPosition,
+                                        onUpdateUiDensity = viewModel::setUiDensity,
+                                        onUpdateCornerStyle = viewModel::setCornerStyle,
+                                        onUpdateStartTab = viewModel::setStartTab,
+                                        onUpdateShowTopBarLangToggle = viewModel::setShowTopBarLangToggle,
+                                        onUpdateShowTopBarThemeToggle = viewModel::setShowTopBarThemeToggle,
+                                        onUpdateShowDashboardQuickActions = viewModel::setShowDashboardQuickActions,
+                                        onUpdateShowDashboardKpis = viewModel::setShowDashboardKpis,
+                                        onUpdateShowDashboardCashflowChart = viewModel::setShowDashboardCashflowChart,
+                                        onResetAppearance = viewModel::resetCustomizationToDefaults,
+                                        onUpdateHabitPin = viewModel::setHabitPinCode,
+                                        onUpdateHabitDiscreteMode = viewModel::setHabitDiscreteMode,
+                                        onUpdateDefaultCurrency = viewModel::setDefaultCurrency,
+                                        onUpdateYenToEgpRate = viewModel::setYenToEgpRate,
+                                        onUpdateTargetWeightKg = viewModel::setTargetWeightKg,
+                                        onUpdateWeekStartDay = viewModel::setWeekStartDay,
+                                        onUpdateDefaultRevisionMinutes = viewModel::setDefaultRevisionMinutes,
+                                        onUpdateDefaultReportPeriod = viewModel::setDefaultReportPeriod,
+                                        onUpdateDefaultReportMode = viewModel::setDefaultReportMode,
+                                        onUpdateConfirmBeforeDelete = viewModel::setConfirmBeforeDelete,
+                                        onRestoreHiddenTrackers = viewModel::restoreHiddenBuiltinTrackers,
+                                        onConnectGoogle = onConnectGoogle,
+                                        onSignOutGoogle = onSignOut,
+                                        onSyncNow = viewModel::syncNow,
+                                        onBuildJsonExport = viewModel::buildJsonExport,
+                                        onBuildCsvExport = viewModel::buildCsvExport,
+                                        onImportJson = viewModel::importJsonBackup
+                                    )
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
-                }
 
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Box(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
-                        when (currentTab) {
-                            AppTab.HOME -> DashboardScreen(
-                                state = state,
-                                isWideScreen = isWide,
-                                onQuickAddTask = {
-                                    quickAddTask = true
-                                    currentTab = AppTab.TASKS
-                                },
-                                onQuickAddExpense = {
-                                    quickAddExpense = true
-                                    activeTracker = TrackerRoute.BUDGET
-                                    currentTab = AppTab.TRACKERS
-                                },
-                                onQuickLogFitness = {
-                                    quickAddFitness = true
-                                    activeTracker = TrackerRoute.FITNESS
-                                    currentTab = AppTab.TRACKERS
-                                },
-                                onQuickCheckInHabit = { viewModel.markCleanToday("") },
-                                onNavigateReports = { currentTab = AppTab.REPORTS },
-                                onOpenTracker = { route ->
-                                    when (route) {
-                                        "tasks" -> currentTab = AppTab.TASKS
-                                        "japan" -> { activeTracker = TrackerRoute.JAPAN; currentTab = AppTab.TRACKERS }
-                                        "budget" -> { activeTracker = TrackerRoute.BUDGET; currentTab = AppTab.TRACKERS }
-                                        "fitness" -> { activeTracker = TrackerRoute.FITNESS; currentTab = AppTab.TRACKERS }
-                                        "revision" -> { activeTracker = TrackerRoute.REVISION; currentTab = AppTab.TRACKERS }
-                                        "habit" -> { activeTracker = TrackerRoute.HABIT; currentTab = AppTab.TRACKERS }
-                                        "media" -> { activeTracker = TrackerRoute.MEDIA; currentTab = AppTab.TRACKERS }
-                                    }
-                                },
-                                onToggleTodo = viewModel::toggleTodo,
-                                onToggleRevision = viewModel::toggleRevisionBlock
-                            )
-
-                            AppTab.TASKS -> ProductivityScreen(
-                                state = state,
-                                openAddTodoDialogInitially = quickAddTask,
-                                onConsumedInitialDialog = { quickAddTask = false },
-                                onUpsertTodo = viewModel::upsertTodo,
-                                onToggleTodo = viewModel::toggleTodo,
-                                onDeleteTodo = viewModel::deleteTodo,
-                                onUpsertPlannerBlock = viewModel::upsertPlannerBlock,
-                                onTogglePlannerBlock = viewModel::togglePlannerBlock,
-                                onDeletePlannerBlock = viewModel::deletePlannerBlock
-                            )
-
-                            AppTab.TRACKERS -> TrackersHubScreen(
-                                state = state,
-                                activeTracker = activeTracker,
-                                selectedCustomTableId = selectedCustomTableId,
-                                openAddExpenseInitially = quickAddExpense,
-                                openAddFitnessInitially = quickAddFitness,
-                                onConsumedQuickDialog = {
-                                    quickAddExpense = false
-                                    quickAddFitness = false
-                                },
-                                onSelectTracker = {
-                                    activeTracker = it
-                                    if (it != TrackerRoute.CUSTOM) selectedCustomTableId = null
-                                },
-                                onSelectCustomTable = { tableId ->
-                                    selectedCustomTableId = tableId
-                                    activeTracker = TrackerRoute.CUSTOM
-                                },
-                                viewModel = viewModel
-                            )
-
-                            AppTab.REPORTS -> ReportsScreen(
-                                state = state,
-                                onGenerateReport = viewModel::generatePdfReport,
-                                onDeleteReport = viewModel::deleteGeneratedReport
-                            )
-
-                            AppTab.SETTINGS -> SettingsScreen(
-                                state = state,
-                                onUpdateUserName = viewModel::setUserName,
-                                onUpdateLanguage = viewModel::setLanguage,
-                                onUpdateTheme = viewModel::setThemeMode,
-                                onUpdateHabitPin = viewModel::setHabitPinCode,
-                                onUpdateDefaultCurrency = viewModel::setDefaultCurrency,
-                                onConnectGoogle = onConnectGoogle,
-                                onSignOutGoogle = onSignOut,
-                                onSyncNow = viewModel::syncNow,
-                                onBuildJsonExport = viewModel::buildJsonExport,
-                                onBuildCsvExport = viewModel::buildCsvExport,
-                                onImportJson = viewModel::importJsonBackup
-                            )
+                    if (effectiveNavPosition == NavbarPosition.RIGHT) {
+                        Spacer(Modifier.width(4.dp))
+                        NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                            navItems.forEach { item ->
+                                val selected = currentTab == item.tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        currentTab = item.tab
+                                        if (item.tab != AppTab.TRACKERS) activeTracker = TrackerRoute.HUB
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.label
+                                        )
+                                    },
+                                    label = { Text(item.label, maxLines = 1) },
+                                    modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }

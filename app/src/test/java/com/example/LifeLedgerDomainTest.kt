@@ -8,10 +8,17 @@ import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TutoringSession
+import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
+import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.NavbarPosition
+import com.example.data.prefs.StartTab
+import com.example.data.prefs.UiDensity
 import com.example.data.prefs.UserSettings
+import com.example.i18n.ChineseStrings
 import com.example.i18n.JapaneseStrings
 import com.example.i18n.stringsFor
+import com.example.ui.components.InputSanitizers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -104,15 +111,35 @@ class LifeLedgerDomainTest {
     }
 
     @Test
-    fun userSettings_defaultsCustomHabitTypesAndOfflineMode() {
+    fun userSettings_defaultsCustomHabitTypesAndCustomizationOptions() {
         val settings = UserSettings()
         assertFalse(settings.skippedAuthOffline)
         assertEquals(listOf("Hentai", "Regular Porn", "Masturbation"), settings.customHabitTypes())
         assertTrue(settings.hiddenBuiltinTrackers().isEmpty())
+        assertEquals(NavbarPosition.AUTO, settings.navbarPosition)
+        assertEquals(AccentPalette.OCEAN_TEAL, settings.accentPalette)
+        assertEquals(UiDensity.STANDARD, settings.uiDensity)
+        assertEquals(CornerStyle.ROUNDED, settings.cornerStyle)
+        assertEquals(StartTab.HOME, settings.startTab)
+        assertTrue(settings.confirmBeforeDelete)
+        assertTrue(settings.showTopBarLangToggle)
+        assertTrue(settings.showTopBarThemeToggle)
+        assertTrue(settings.showDashboardQuickActions)
+        assertTrue(settings.showDashboardKpis)
+        assertTrue(settings.showDashboardCashflowChart)
     }
 
     @Test
-    fun localization_providesValidArabicAndJapaneseWithoutRomaji() {
+    fun localization_supportsAllEightLanguagesAndPureScripts() {
+        assertEquals(8, AppLanguage.entries.size)
+        AppLanguage.entries.forEach { lang ->
+            val s = stringsFor(lang)
+            assertTrue("Missing navHome for $lang", s.navHome.isNotBlank())
+            assertTrue("Missing navbarPositionLabel for $lang", s.navbarPositionLabel.isNotBlank())
+            assertTrue("Missing customizationSection for $lang", s.customizationSection.isNotBlank())
+            assertEquals("Expected 7 dayNamesShort for $lang", 7, s.dayNamesShort.size)
+        }
+
         val ar = stringsFor(AppLanguage.AR)
         val ja = stringsFor(AppLanguage.JA)
         val en = stringsFor(AppLanguage.EN)
@@ -130,10 +157,51 @@ class LifeLedgerDomainTest {
             JapaneseStrings.navReports,
             JapaneseStrings.skipSignInButton,
             JapaneseStrings.habitTypeLabel,
-            JapaneseStrings.addCustomTrackerButton
+            JapaneseStrings.addCustomTrackerButton,
+            JapaneseStrings.navbarPositionLabel,
+            JapaneseStrings.customizationSection
         )
         jaSamples.forEach { text ->
             assertFalse("Unexpected Latin letters in Japanese string: $text", text.any { it in 'a'..'z' || it in 'A'..'Z' })
         }
+
+        val zhSamples = listOf(
+            ChineseStrings.navHome,
+            ChineseStrings.navTrackers,
+            ChineseStrings.navReports,
+            ChineseStrings.skipSignInButton,
+            ChineseStrings.habitTypeLabel,
+            ChineseStrings.addCustomTrackerButton,
+            ChineseStrings.navbarPositionLabel,
+            ChineseStrings.customizationSection
+        )
+        zhSamples.forEach { text ->
+            assertFalse("Unexpected Latin letters in Chinese string: $text", text.any { it in 'a'..'z' || it in 'A'..'Z' })
+        }
+    }
+
+    @Test
+    fun inputSanitizers_rejectTextInNumericDateAndTimeFields() {
+        assertEquals("1234", InputSanitizers.filterIntInput("ab12c-3d4e", maxLength = 4))
+        assertEquals("509", InputSanitizers.filterIntInput("٥٠٩abc", maxLength = 5))
+
+        assertEquals("12.59", InputSanitizers.filterDecimalInput("1a2.5b.9", maxLength = 10))
+        assertEquals("0.75", InputSanitizers.filterDecimalInput(".75xyz", maxLength = 10))
+        assertEquals("34.8", InputSanitizers.filterDecimalInput("٣٤,٨abc", maxLength = 10))
+
+        assertTrue(InputSanitizers.isValidIsoDate("2026-12-17"))
+        assertFalse(InputSanitizers.isValidIsoDate("hello"))
+        assertFalse(InputSanitizers.isValidIsoDate("2026-02-30"))
+        assertFalse(InputSanitizers.isValidIsoDate("2026-13-01"))
+        assertFalse(InputSanitizers.isValidIsoDate("", allowBlank = false))
+        assertTrue(InputSanitizers.isValidIsoDate("", allowBlank = true))
+
+        assertTrue(InputSanitizers.isValidTime24("09:30"))
+        assertTrue(InputSanitizers.isValidTime24("23:59"))
+        assertFalse(InputSanitizers.isValidTime24("abc"))
+        assertFalse(InputSanitizers.isValidTime24("24:00"))
+        assertFalse(InputSanitizers.isValidTime24("12:60"))
+        assertFalse(InputSanitizers.isValidTime24("", allowBlank = false))
+        assertTrue(InputSanitizers.isValidTime24("", allowBlank = true))
     }
 }

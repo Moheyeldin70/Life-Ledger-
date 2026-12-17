@@ -44,13 +44,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.TutoringSession
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
+import com.example.ui.components.TimePickerField
 import com.example.ui.components.TrackerViewMode
 import com.example.ui.components.TrackerViewSwitcher
 import com.example.ui.theme.CrimsonError
@@ -286,8 +290,8 @@ private fun TutoringDialog(
 ) {
     val strings = LocalAppStrings.current
     var dayOfWeek by remember { mutableIntStateOf(initial?.dayOfWeek ?: 0) }
-    var startTime by remember { mutableStateOf(initial?.startTime ?: "") }
-    var endTime by remember { mutableStateOf(initial?.endTime ?: "") }
+    var startTime by remember { mutableStateOf(initial?.startTime?.takeIf { InputSanitizers.isValidTime24(it) } ?: "18:00") }
+    var endTime by remember { mutableStateOf(initial?.endTime?.takeIf { InputSanitizers.isValidTime24(it) } ?: "19:00") }
     var studentName by remember { mutableStateOf(initial?.studentName ?: "") }
     var subject by remember { mutableStateOf(initial?.subject ?: "") }
     var fee by remember { mutableStateOf(if (initial != null && initial.feeAmount > 0) initial.feeAmount.toString() else "") }
@@ -298,15 +302,30 @@ private fun TutoringDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.trackerTutoringTitle else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     dayNames.forEachIndexed { idx, label ->
                         FilterChip(selected = dayOfWeek == idx, onClick = { dayOfWeek = idx }, label = { Text(label) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = startTime, onValueChange = { startTime = it }, label = { Text("Start HH:mm") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = endTime, onValueChange = { endTime = it }, label = { Text("End HH:mm") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TimePickerField(
+                        value = startTime,
+                        onValueChange = { startTime = it },
+                        label = "Start",
+                        modifier = Modifier.weight(1f),
+                        testTag = "tutoring_start_time_input"
+                    )
+                    TimePickerField(
+                        value = endTime,
+                        onValueChange = { endTime = it },
+                        label = "End",
+                        modifier = Modifier.weight(1f),
+                        testTag = "tutoring_end_time_input"
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isFree, onCheckedChange = { isFree = it })
@@ -315,7 +334,14 @@ private fun TutoringDialog(
                 if (!isFree) {
                     OutlinedTextField(value = studentName, onValueChange = { studentName = it }, label = { Text("Student Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = fee, onValueChange = { fee = it }, label = { Text("Fee") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.4f))
+                        OutlinedTextField(
+                            value = fee,
+                            onValueChange = { fee = InputSanitizers.filterDecimalInput(it, 10) },
+                            label = { Text("Fee") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
                         OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                 }
@@ -324,14 +350,16 @@ private fun TutoringDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = isFree || studentName.isNotBlank(),
+                enabled = (isFree || studentName.isNotBlank()) &&
+                    InputSanitizers.isValidTime24(startTime) &&
+                    InputSanitizers.isValidTime24(endTime),
                 onClick = {
                     val base = initial ?: TutoringSession(dayOfWeek = dayOfWeek, startTime = startTime, endTime = endTime, studentName = studentName)
                     onSave(
                         base.copy(
                             dayOfWeek = dayOfWeek,
-                            startTime = startTime.trim().ifBlank { "00:00" },
-                            endTime = endTime.trim().ifBlank { "00:00" },
+                            startTime = startTime.trim(),
+                            endTime = endTime.trim(),
                             studentName = if (isFree) freeLabel else studentName.trim(),
                             subject = subject.trim(),
                             isFreeBlock = isFree,

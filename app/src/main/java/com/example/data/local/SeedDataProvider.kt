@@ -28,18 +28,22 @@ data class TrackerTemplateSpec(
     val defaultViewMode: String,
     val accentColorHex: Long,
     val columns: List<CustomColumnSpec>,
-    val sampleRows: List<Map<String, String>> = emptyList()
+    val sampleRows: List<Map<String, String>> = emptyList(),
+    val extraTitles: Map<AppLanguage, String> = emptyMap(),
+    val extraDescs: Map<AppLanguage, String> = emptyMap()
 ) {
     fun localizedTitle(lang: AppLanguage): String = when (lang) {
         AppLanguage.AR -> titleAr
         AppLanguage.JA -> titleJa
         AppLanguage.EN -> titleEn
+        else -> extraTitles[lang] ?: titleEn
     }
 
     fun localizedDesc(lang: AppLanguage): String = when (lang) {
         AppLanguage.AR -> descAr
         AppLanguage.JA -> descJa
         AppLanguage.EN -> descEn
+        else -> extraDescs[lang] ?: descEn
     }
 }
 
@@ -152,6 +156,27 @@ object SeedDataProvider {
         RevisionBlock(date = todayIso, dayLabel = "Day 4", subject = "English", topic = "", durationMinutes = 60)
     )
 
+    private fun colLabel(
+        lang: AppLanguage,
+        en: String,
+        ar: String,
+        ja: String,
+        fr: String = en,
+        es: String = en,
+        de: String = en,
+        tr: String = en,
+        zh: String = ja
+    ): String = when (lang) {
+        AppLanguage.AR -> ar
+        AppLanguage.JA -> ja
+        AppLanguage.FR -> fr
+        AppLanguage.ES -> es
+        AppLanguage.DE -> de
+        AppLanguage.TR -> tr
+        AppLanguage.ZH -> zh
+        AppLanguage.EN -> en
+    }
+
     fun getCustomTrackerTemplates(lang: AppLanguage): List<TrackerTemplateSpec> = listOf(
         TrackerTemplateSpec(
             key = "BLANK",
@@ -161,13 +186,27 @@ object SeedDataProvider {
             descEn = "Start with flexible Item, Date, Value, and Status columns you can rename or expand.",
             descAr = "ابدأ بأعمدة مرنة (العنصر، التاريخ، القيمة، الحالة) قابلة للتعديل والإضافة.",
             descJa = "項目・日付・数値・状態から自由に列を追加・編集できる表です。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Tableau personnalisé vierge",
+                AppLanguage.ES to "Tabla personalizada en blanco",
+                AppLanguage.DE to "Leere benutzerdefinierte Tabelle",
+                AppLanguage.TR to "Boş Özel Tablo",
+                AppLanguage.ZH to "空白自定义表格"
+            ),
+            extraDescs = mapOf(
+                AppLanguage.FR to "Colonnes flexibles (Élément, Date, Valeur, Notes) modifiables à volonté.",
+                AppLanguage.ES to "Columnas flexibles (Elemento, Fecha, Valor, Notas) editables.",
+                AppLanguage.DE to "Flexible Spalten (Posten, Datum, Wert, Notizen) frei anpassbar.",
+                AppLanguage.TR to "İstediğiniz gibi adlandırabileceğiniz esnek sütunlarla başlayın.",
+                AppLanguage.ZH to "包含项目、日期、数值与备注等可自由增改的灵活列。"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFF164E63,
             columns = listOf(
-                CustomColumnSpec("item", if (lang == AppLanguage.AR) "العنصر" else if (lang == AppLanguage.JA) "項目" else "Item", "TEXT"),
-                CustomColumnSpec("date", if (lang == AppLanguage.AR) "التاريخ" else if (lang == AppLanguage.JA) "日付" else "Date", "DATE"),
-                CustomColumnSpec("value", if (lang == AppLanguage.AR) "القيمة" else if (lang == AppLanguage.JA) "数値" else "Value", "NUMBER"),
-                CustomColumnSpec("notes", if (lang == AppLanguage.AR) "ملاحظات" else if (lang == AppLanguage.JA) "メモ" else "Notes", "TEXT")
+                CustomColumnSpec("item", colLabel(lang, "Item", "العنصر", "項目", "Élément", "Elemento", "Posten", "Öğe", "项目"), "TEXT"),
+                CustomColumnSpec("date", colLabel(lang, "Date", "التاريخ", "日付", "Date", "Fecha", "Datum", "Tarih", "日期"), "DATE"),
+                CustomColumnSpec("value", colLabel(lang, "Value", "القيمة", "数値", "Valeur", "Valor", "Wert", "Değer", "数值"), "NUMBER"),
+                CustomColumnSpec("notes", colLabel(lang, "Notes", "ملاحظات", "メモ", "Notes", "Notas", "Notizen", "Notlar", "备注"), "TEXT")
             )
         ),
         TrackerTemplateSpec(
@@ -178,15 +217,22 @@ object SeedDataProvider {
             descEn = "Day, Store, Product, Quantity, Price & Scope inspired by the travel sheet.",
             descAr = "اليوم، المتجر، المنتج، الكمية، السعر والنطاق مستوحى من جدول مصاريف اليابان.",
             descJa = "日・店舗・商品・数量・価格・地域を管理する旅行シート。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Feuille de dépenses de voyage",
+                AppLanguage.ES to "Hoja de gastos de viaje",
+                AppLanguage.DE to "Reise- & Währungsausgaben",
+                AppLanguage.TR to "Seyahat ve Çift Kur Tablosu",
+                AppLanguage.ZH to "旅行双币消费表"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFFD97706,
             columns = listOf(
-                CustomColumnSpec("day", if (lang == AppLanguage.AR) "اليوم" else "Day", "TEXT"),
-                CustomColumnSpec("store", if (lang == AppLanguage.AR) "المتجر" else "Store", "TEXT"),
-                CustomColumnSpec("product", if (lang == AppLanguage.AR) "المنتج" else "Product", "TEXT"),
-                CustomColumnSpec("qty", if (lang == AppLanguage.AR) "الكمية" else "Qty", "NUMBER"),
-                CustomColumnSpec("price", if (lang == AppLanguage.AR) "السعر" else "Unit Price", "NUMBER"),
-                CustomColumnSpec("scope", if (lang == AppLanguage.AR) "المكان" else "Scope", "TEXT")
+                CustomColumnSpec("day", colLabel(lang, "Day", "اليوم", "日", "Jour", "Día", "Tag", "Gün", "天数"), "TEXT"),
+                CustomColumnSpec("store", colLabel(lang, "Store", "المتجر", "店舗", "Magasin", "Tienda", "Geschäft", "Mağaza", "商店"), "TEXT"),
+                CustomColumnSpec("product", colLabel(lang, "Product", "المنتج", "商品", "Produit", "Producto", "Produkt", "Ürün", "商品"), "TEXT"),
+                CustomColumnSpec("qty", colLabel(lang, "Qty", "الكمية", "数量", "Qté", "Cant.", "Menge", "Adet", "数量"), "NUMBER"),
+                CustomColumnSpec("price", colLabel(lang, "Unit Price", "السعر", "単価", "Prix", "Precio", "Preis", "Fiyat", "单价"), "NUMBER"),
+                CustomColumnSpec("scope", colLabel(lang, "Scope", "المكان", "地域", "Lieu", "Lugar", "Ort", "Konum", "地区"), "TEXT")
             ),
             sampleRows = listOf(
                 mapOf("day" to "", "store" to "", "product" to "Heattech (T-shirt)", "qty" to "1", "price" to "0", "scope" to "Japan"),
@@ -202,15 +248,22 @@ object SeedDataProvider {
             descEn = "Date, Height, Weight, Body Fat %, Water %, Muscle %, Visceral Fat, and BMR.",
             descAr = "التاريخ، الطول، الوزن، نسبة الدهون، المياه، العضلات، ومعدل الحرق.",
             descJa = "日付・身長・体重・体脂肪率・水分率・筋肉率・基礎代謝を記録。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Journal de composition corporelle",
+                AppLanguage.ES to "Registro corporal",
+                AppLanguage.DE to "Körperanalyse-Protokoll",
+                AppLanguage.TR to "Vücut Analizi Günlüğü",
+                AppLanguage.ZH to "体成分记录表"
+            ),
             defaultViewMode = "CHART",
             accentColorHex = 0xFF0D9488,
             columns = listOf(
-                CustomColumnSpec("date", if (lang == AppLanguage.AR) "التاريخ" else "Date", "DATE"),
-                CustomColumnSpec("weight", if (lang == AppLanguage.AR) "الوزن (كجم)" else "Weight (kg)", "NUMBER"),
-                CustomColumnSpec("fat", if (lang == AppLanguage.AR) "الدهون (%)" else "Fat (%)", "NUMBER"),
-                CustomColumnSpec("water", if (lang == AppLanguage.AR) "المياه (%)" else "Water (%)", "NUMBER"),
-                CustomColumnSpec("muscle", if (lang == AppLanguage.AR) "العضلات (%)" else "Muscle (%)", "NUMBER"),
-                CustomColumnSpec("bmr", if (lang == AppLanguage.AR) "الحرق (KCAL)" else "BMR", "NUMBER")
+                CustomColumnSpec("date", colLabel(lang, "Date", "التاريخ", "日付", "Date", "Fecha", "Datum", "Tarih", "日期"), "DATE"),
+                CustomColumnSpec("weight", colLabel(lang, "Weight (kg)", "الوزن (كجم)", "体重", "Poids", "Peso", "Gewicht", "Kilo", "体重"), "NUMBER"),
+                CustomColumnSpec("fat", colLabel(lang, "Fat (%)", "الدهون (%)", "体脂肪率", "Grasse %", "Grasa %", "Fett %", "Yağ %", "体脂率"), "NUMBER"),
+                CustomColumnSpec("water", colLabel(lang, "Water (%)", "المياه (%)", "水分率", "Eau %", "Agua %", "Wasser %", "Su %", "水分率"), "NUMBER"),
+                CustomColumnSpec("muscle", colLabel(lang, "Muscle (%)", "العضلات (%)", "筋肉率", "Muscle %", "Músculo %", "Muskel %", "Kas %", "肌肉率"), "NUMBER"),
+                CustomColumnSpec("bmr", colLabel(lang, "BMR", "الحرق", "基礎代謝", "MB", "TMB", "BMR", "BMH", "基础代谢"), "NUMBER")
             )
         ),
         TrackerTemplateSpec(
@@ -221,15 +274,22 @@ object SeedDataProvider {
             descEn = "Year, Month, Income, and custom category allocations.",
             descAr = "السنة، الشهر، الدخل، وتقسيم الفئات بنسب مخصصة.",
             descJa = "年・月・収入と各カテゴリの配分額を管理します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Répartiteur budgétaire mensuel",
+                AppLanguage.ES to "Divisor mensual de presupuesto",
+                AppLanguage.DE to "Monatlicher Budget-Planer",
+                AppLanguage.TR to "Aylık Bütçe Dağıtıcısı",
+                AppLanguage.ZH to "月度预算分配表"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFF0284C7,
             columns = listOf(
-                CustomColumnSpec("year", if (lang == AppLanguage.AR) "السنة" else "Year", "TEXT"),
-                CustomColumnSpec("month", if (lang == AppLanguage.AR) "الشهر" else "Month", "TEXT"),
-                CustomColumnSpec("income", if (lang == AppLanguage.AR) "الدخل" else "Income", "NUMBER"),
-                CustomColumnSpec("personal", if (lang == AppLanguage.AR) "المصروف الشخصي" else "Personal", "NUMBER"),
-                CustomColumnSpec("savings", if (lang == AppLanguage.AR) "الادخار" else "Savings", "NUMBER"),
-                CustomColumnSpec("charity", if (lang == AppLanguage.AR) "الصدقة" else "Charity", "NUMBER")
+                CustomColumnSpec("year", colLabel(lang, "Year", "السنة", "年", "Année", "Año", "Jahr", "Yıl", "年份"), "TEXT"),
+                CustomColumnSpec("month", colLabel(lang, "Month", "الشهر", "月", "Mois", "Mes", "Monat", "Ay", "月份"), "TEXT"),
+                CustomColumnSpec("income", colLabel(lang, "Income", "الدخل", "収入", "Revenus", "Ingresos", "Einnahmen", "Gelir", "收入"), "NUMBER"),
+                CustomColumnSpec("personal", colLabel(lang, "Personal", "المصروف الشخصي", "個人", "Personnel", "Personal", "Persönlich", "Kişisel", "个人支出"), "NUMBER"),
+                CustomColumnSpec("savings", colLabel(lang, "Savings", "الادخار", "貯蓄", "Épargne", "Ahorro", "Sparen", "Birikim", "储蓄"), "NUMBER"),
+                CustomColumnSpec("charity", colLabel(lang, "Charity", "الصدقة", "寄付", "Don", "Caridad", "Spende", "Bağış", "公益"), "NUMBER")
             )
         ),
         TrackerTemplateSpec(
@@ -240,13 +300,20 @@ object SeedDataProvider {
             descEn = "Day, Time, Student/Session, and Free-Time slots.",
             descAr = "اليوم، الوقت، الطالب أو الحصة، وأوقات الفراغ الأسبوعية.",
             descJa = "曜日・時間・生徒・空き時間を一覧で管理します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Emploi du temps & créneaux",
+                AppLanguage.ES to "Horario de clases y huecos",
+                AppLanguage.DE to "Stunden- & Freizeitplan",
+                AppLanguage.TR to "Ders ve Boş Zaman Programı",
+                AppLanguage.ZH to "课程与空闲时段表"
+            ),
             defaultViewMode = "SCHEDULE",
             accentColorHex = 0xFF7C3AED,
             columns = listOf(
-                CustomColumnSpec("day", if (lang == AppLanguage.AR) "اليوم" else "Day", "TEXT"),
-                CustomColumnSpec("time", if (lang == AppLanguage.AR) "الوقت" else "Time", "TEXT"),
-                CustomColumnSpec("student", if (lang == AppLanguage.AR) "الطالب / النشاط" else "Student / Activity", "TEXT"),
-                CustomColumnSpec("free", if (lang == AppLanguage.AR) "وقت الفراغ" else "Free Slot", "TEXT")
+                CustomColumnSpec("day", colLabel(lang, "Day", "اليوم", "曜日", "Jour", "Día", "Tag", "Gün", "星期"), "TEXT"),
+                CustomColumnSpec("time", colLabel(lang, "Time", "الوقت", "時間", "Heure", "Hora", "Zeit", "Saat", "时间"), "TEXT"),
+                CustomColumnSpec("student", colLabel(lang, "Student / Activity", "الطالب / النشاط", "生徒・活動", "Élève / Activité", "Alumno / Actividad", "Schüler", "Öğrenci", "学生/活动"), "TEXT"),
+                CustomColumnSpec("free", colLabel(lang, "Free Slot", "وقت الفراغ", "空き枠", "Créneau libre", "Hueco libre", "Freizeit", "Boş Saat", "空闲"), "TEXT")
             )
         ),
         TrackerTemplateSpec(
@@ -257,14 +324,21 @@ object SeedDataProvider {
             descEn = "Day, Date, Subject, and multi-block revision targets.",
             descAr = "اليوم، التاريخ، المادة، ومهام المراجعة المتعددة.",
             descJa = "曜日・日付・科目・復習トピックを管理します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Tableau de révision d'examen",
+                AppLanguage.ES to "Tabla de repaso intensivo",
+                AppLanguage.DE to "Prüfungsvorbereitungsplan",
+                AppLanguage.TR to "Sınav Tekrar Tablosu",
+                AppLanguage.ZH to "冲刺复习计划表"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFF059669,
             columns = listOf(
-                CustomColumnSpec("day", if (lang == AppLanguage.AR) "اليوم" else "Day", "TEXT"),
-                CustomColumnSpec("date", if (lang == AppLanguage.AR) "التاريخ" else "Date", "DATE"),
-                CustomColumnSpec("subject", if (lang == AppLanguage.AR) "المادة" else "Subject", "TEXT"),
-                CustomColumnSpec("topic", if (lang == AppLanguage.AR) "المراجعة" else "Topic", "TEXT"),
-                CustomColumnSpec("hours", if (lang == AppLanguage.AR) "الساعات" else "Hours", "NUMBER")
+                CustomColumnSpec("day", colLabel(lang, "Day", "اليوم", "曜日", "Jour", "Día", "Tag", "Gün", "星期"), "TEXT"),
+                CustomColumnSpec("date", colLabel(lang, "Date", "التاريخ", "日付", "Date", "Fecha", "Datum", "Tarih", "日期"), "DATE"),
+                CustomColumnSpec("subject", colLabel(lang, "Subject", "المادة", "科目", "Matière", "Materia", "Fach", "Ders", "科目"), "TEXT"),
+                CustomColumnSpec("topic", colLabel(lang, "Topic", "المراجعة", "内容", "Sujet", "Tema", "Thema", "Konu", "主题"), "TEXT"),
+                CustomColumnSpec("hours", colLabel(lang, "Hours", "الساعات", "時間", "Heures", "Horas", "Stunden", "Saat", "小时"), "NUMBER")
             )
         ),
         TrackerTemplateSpec(
@@ -275,13 +349,20 @@ object SeedDataProvider {
             descEn = "Date, Time, Type / Category, Website / Source, and Notes.",
             descAr = "التاريخ، الوقت، النوع، الموقع/المصدر، والملاحظات.",
             descJa = "日付・時刻・種類・サイト・メモを記録します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Journal de maîtrise et catégories",
+                AppLanguage.ES to "Registro de autocontrol y tipos",
+                AppLanguage.DE to "Selbstkontrolle- & Typ-Protokoll",
+                AppLanguage.TR to "Öz Denetim ve Tür Günlüğü",
+                AppLanguage.ZH to "自律与分类日志"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFF475569,
             columns = listOf(
-                CustomColumnSpec("date", if (lang == AppLanguage.AR) "التاريخ" else "Date", "DATE"),
-                CustomColumnSpec("time", if (lang == AppLanguage.AR) "الوقت" else "Time", "TEXT"),
-                CustomColumnSpec("type", if (lang == AppLanguage.AR) "النوع" else "Type", "TEXT"),
-                CustomColumnSpec("website", if (lang == AppLanguage.AR) "الموقع / المصدر" else "Website", "TEXT")
+                CustomColumnSpec("date", colLabel(lang, "Date", "التاريخ", "日付", "Date", "Fecha", "Datum", "Tarih", "日期"), "DATE"),
+                CustomColumnSpec("time", colLabel(lang, "Time", "الوقت", "時刻", "Heure", "Hora", "Zeit", "Saat", "时间"), "TEXT"),
+                CustomColumnSpec("type", colLabel(lang, "Type", "النوع", "種類", "Type", "Tipo", "Typ", "Tür", "类型"), "TEXT"),
+                CustomColumnSpec("website", colLabel(lang, "Website", "الموقع / المصدر", "サイト", "Site / Source", "Sitio", "Quelle", "Kaynak", "来源"), "TEXT")
             )
         ),
         TrackerTemplateSpec(
@@ -292,14 +373,21 @@ object SeedDataProvider {
             descEn = "Month, Day, Direction (Income/Expense), Source/Item, and Amount.",
             descAr = "الشهر، اليوم، النوع (داخل/خارج)، الجهة، والمبلغ.",
             descJa = "月・日・収支区分・項目・金額を管理します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Journal des flux (Entrées/Sorties)",
+                AppLanguage.ES to "Flujo periódico (Entradas/Salidas)",
+                AppLanguage.DE to "Kassenbuch (Ein- & Ausgaben)",
+                AppLanguage.TR to "Dönemsel Nakit Akışı",
+                AppLanguage.ZH to "周期收支流水账"
+            ),
             defaultViewMode = "TABLE",
             accentColorHex = 0xFF0284C7,
             columns = listOf(
-                CustomColumnSpec("month", if (lang == AppLanguage.AR) "الشهر" else "Month", "TEXT"),
-                CustomColumnSpec("date", if (lang == AppLanguage.AR) "اليوم" else "Day", "TEXT"),
-                CustomColumnSpec("direction", if (lang == AppLanguage.AR) "الداخل/الخارج" else "In/Out", "TEXT"),
-                CustomColumnSpec("party", if (lang == AppLanguage.AR) "الجهة" else "Source / Item", "TEXT"),
-                CustomColumnSpec("amount", if (lang == AppLanguage.AR) "المبلغ" else "Amount", "NUMBER")
+                CustomColumnSpec("month", colLabel(lang, "Month", "الشهر", "月", "Mois", "Mes", "Monat", "Ay", "月份"), "TEXT"),
+                CustomColumnSpec("date", colLabel(lang, "Day", "اليوم", "日", "Jour", "Día", "Tag", "Gün", "日期"), "TEXT"),
+                CustomColumnSpec("direction", colLabel(lang, "In/Out", "الداخل/الخارج", "区分", "Sens", "Tipo", "Richtung", "Yön", "收支"), "TEXT"),
+                CustomColumnSpec("party", colLabel(lang, "Source / Item", "الجهة", "項目", "Libellé", "Concepto", "Posten", "Kalem", "项目"), "TEXT"),
+                CustomColumnSpec("amount", colLabel(lang, "Amount", "المبلغ", "金額", "Montant", "Monto", "Betrag", "Tutar", "金额"), "NUMBER")
             )
         ),
         TrackerTemplateSpec(
@@ -310,14 +398,21 @@ object SeedDataProvider {
             descEn = "Category (Anime, Manga, Movies, Books, Stories), Name, Start & Finish Date.",
             descAr = "التصنيف (أنمي، مانجا، أفلام، كتب، روايات)، الاسم، وتاريخ البداية والنهاية.",
             descJa = "カテゴリ・作品名・開始日・完了日を一覧表示します。",
+            extraTitles = mapOf(
+                AppLanguage.FR to "Matrice Médias & Lectures",
+                AppLanguage.ES to "Matriz de Entretenimiento y Libros",
+                AppLanguage.DE to "Medien- & Büchermatrix",
+                AppLanguage.TR to "Medya ve Kitap Matrisi",
+                AppLanguage.ZH to "影音与阅读矩阵"
+            ),
             defaultViewMode = "GRID",
             accentColorHex = 0xFFE11D48,
             columns = listOf(
-                CustomColumnSpec("category", if (lang == AppLanguage.AR) "التصنيف" else "Category", "TEXT"),
-                CustomColumnSpec("name", if (lang == AppLanguage.AR) "الاسم" else "Name", "TEXT"),
-                CustomColumnSpec("start", if (lang == AppLanguage.AR) "تاريخ البداية" else "S-Date", "DATE"),
-                CustomColumnSpec("finish", if (lang == AppLanguage.AR) "تاريخ النهاية" else "F-Date", "DATE"),
-                CustomColumnSpec("rating", if (lang == AppLanguage.AR) "التقييم" else "Rating", "NUMBER")
+                CustomColumnSpec("category", colLabel(lang, "Category", "التصنيف", "分類", "Catégorie", "Categoría", "Kategorie", "Kategori", "分类"), "TEXT"),
+                CustomColumnSpec("name", colLabel(lang, "Name", "الاسم", "作品名", "Titre", "Nombre", "Titel", "Ad", "名称"), "TEXT"),
+                CustomColumnSpec("start", colLabel(lang, "S-Date", "تاريخ البداية", "開始日", "Début", "Inicio", "Start", "Başlangıç", "开始"), "DATE"),
+                CustomColumnSpec("finish", colLabel(lang, "F-Date", "تاريخ النهاية", "完了日", "Fin", "Fin", "Ende", "Bitiş", "完成"), "DATE"),
+                CustomColumnSpec("rating", colLabel(lang, "Rating", "التقييم", "評価", "Note", "Nota", "Bewertung", "Puan", "评分"), "NUMBER")
             )
         )
     )

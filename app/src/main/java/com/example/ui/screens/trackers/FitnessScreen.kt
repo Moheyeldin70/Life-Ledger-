@@ -42,11 +42,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.FitnessRecord
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -137,9 +141,10 @@ fun FitnessScreen(
                         var targetInput by remember(state.settings.targetWeightKg) { mutableStateOf(state.settings.targetWeightKg.toString()) }
                         OutlinedTextField(
                             value = targetInput,
-                            onValueChange = {
-                                targetInput = it
-                                it.toDoubleOrNull()?.let { w -> if (w > 20) onUpdateTargetWeight(w) }
+                            onValueChange = { raw ->
+                                val clean = InputSanitizers.filterDecimalInput(raw, maxLength = 6)
+                                targetInput = clean
+                                clean.toDoubleOrNull()?.let { w -> if (w > 20) onUpdateTargetWeight(w) }
                             },
                             label = { Text("${strings.targetWeightLabel} (kg)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -305,23 +310,32 @@ private fun FitnessEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.logMetric else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DatePickerField(
+                    value = date,
+                    onValueChange = { date = it },
+                    label = strings.dayLabel,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "fitness_date_input"
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = height, onValueChange = { height = it }, label = { Text("Height cm") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = weight, onValueChange = { weight = it }, label = { Text("Weight kg") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = height, onValueChange = { height = InputSanitizers.filterDecimalInput(it, 6) }, label = { Text("Height cm") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = weight, onValueChange = { weight = InputSanitizers.filterDecimalInput(it, 6) }, label = { Text("Weight kg") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = fat, onValueChange = { fat = it }, label = { Text("Fat %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = muscle, onValueChange = { muscle = it }, label = { Text("Muscle %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = fat, onValueChange = { fat = InputSanitizers.filterDecimalInput(it, 5) }, label = { Text("Fat %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = muscle, onValueChange = { muscle = InputSanitizers.filterDecimalInput(it, 5) }, label = { Text("Muscle %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = water, onValueChange = { water = it }, label = { Text("Water %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = bone, onValueChange = { bone = it }, label = { Text("Bone kg") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = water, onValueChange = { water = InputSanitizers.filterDecimalInput(it, 5) }, label = { Text("Water %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = bone, onValueChange = { bone = InputSanitizers.filterDecimalInput(it, 5) }, label = { Text("Bone kg") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = visceral, onValueChange = { visceral = it }, label = { Text("Visceral") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = bmr, onValueChange = { bmr = it }, label = { Text("BMR kcal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = visceral, onValueChange = { visceral = InputSanitizers.filterDecimalInput(it, 5) }, label = { Text("Visceral") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = bmr, onValueChange = { bmr = InputSanitizers.filterIntInput(it, 5) }, label = { Text("BMR kcal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = bodyType, onValueChange = { bodyType = it }, label = { Text("Body Type") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -329,7 +343,8 @@ private fun FitnessEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = weight.toDoubleOrNull()?.let { it > 0.0 } == true,
+                enabled = InputSanitizers.isValidIsoDate(date) &&
+                    weight.toDoubleOrNull()?.let { it > 0.0 } == true,
                 onClick = {
                     val base = initial ?: FitnessRecord(date = date, weightKg = 0.0)
                     onSave(

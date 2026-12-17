@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CustomColumnSpec
 import com.example.data.local.SeedDataProvider
@@ -417,7 +419,10 @@ fun TrackersHubScreen(
             onDismissRequest = { showCreateCustomDialog = false },
             title = { Text(strings.addCustomTrackerButton) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(strings.notesLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -453,7 +458,7 @@ fun TrackersHubScreen(
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("TEXT", "NUMBER", "DATE", "CHECK").forEach { t ->
+                        listOf("TEXT", "NUMBER", "DATE", "TIME", "CHECK").forEach { t ->
                             FilterChip(selected = newColType == t, onClick = { newColType = t }, label = { Text(t) })
                         }
                     }

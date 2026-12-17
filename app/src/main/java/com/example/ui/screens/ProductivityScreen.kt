@@ -46,13 +46,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.PlannerBlock
 import com.example.data.model.TodoItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
+import com.example.ui.components.TimePickerField
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -358,9 +363,19 @@ private fun TodoEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.addTask else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.productLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = dueDate, onValueChange = { dueDate = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DatePickerField(
+                    value = dueDate,
+                    onValueChange = { dueDate = it },
+                    label = strings.dayLabel,
+                    allowBlank = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "todo_due_date_input"
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     categories.forEach { cat ->
                         FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
@@ -376,7 +391,7 @@ private fun TodoEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() && InputSanitizers.isValidIsoDate(dueDate, allowBlank = true),
                 onClick = {
                     val base = initial ?: TodoItem(title = title.trim())
                     onSave(base.copy(title = title.trim(), category = category, priority = priority, dueDate = dueDate.trim(), notes = notes.trim()))
@@ -408,12 +423,33 @@ private fun PlannerEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.plannerView else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DatePickerField(
+                    value = date,
+                    onValueChange = { date = it },
+                    label = strings.dayLabel,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "planner_date_input"
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = startTime, onValueChange = { startTime = it }, label = { Text("Start") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = endTime, onValueChange = { endTime = it }, label = { Text("End") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TimePickerField(
+                        value = startTime,
+                        onValueChange = { startTime = it },
+                        label = "Start",
+                        modifier = Modifier.weight(1f),
+                        testTag = "planner_start_time_input"
+                    )
+                    TimePickerField(
+                        value = endTime,
+                        onValueChange = { endTime = it },
+                        label = "End",
+                        modifier = Modifier.weight(1f),
+                        testTag = "planner_end_time_input"
+                    )
                 }
                 OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Tag / Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -426,7 +462,10 @@ private fun PlannerEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() &&
+                    InputSanitizers.isValidIsoDate(date) &&
+                    InputSanitizers.isValidTime24(startTime) &&
+                    InputSanitizers.isValidTime24(endTime),
                 onClick = {
                     val base = initial ?: PlannerBlock(date = date, startTime = startTime, endTime = endTime, title = title)
                     onSave(base.copy(title = title.trim(), date = date.trim(), startTime = startTime.trim(), endTime = endTime.trim(), subjectOrTag = subject.trim(), viewType = viewType, notes = notes.trim()))

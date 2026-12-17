@@ -46,12 +46,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
 import com.example.R
 import com.example.data.model.JapanExpense
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InputSanitizers
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -162,9 +170,10 @@ fun JapanTripScreen(
                     var rateInput by remember(state.settings.yenToEgpRate) { mutableStateOf(state.settings.yenToEgpRate.toString()) }
                     OutlinedTextField(
                         value = rateInput,
-                        onValueChange = {
-                            rateInput = it
-                            it.toDoubleOrNull()?.let { r -> if (r > 0) onUpdateRate(r) }
+                        onValueChange = { raw ->
+                            val clean = InputSanitizers.filterDecimalInput(raw, maxLength = 10)
+                            rateInput = clean
+                            clean.toDoubleOrNull()?.let { r -> if (r > 0) onUpdateRate(r) }
                         },
                         label = { Text(strings.exchangeRateLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -318,6 +327,7 @@ fun JapanTripScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JapanExpenseDialog(
     initial: JapanExpense?,
@@ -335,20 +345,49 @@ private fun JapanExpenseDialog(
     var primaryCur by remember { mutableStateOf(initial?.primaryCurrency ?: "JPY") }
     var secondaryCur by remember { mutableStateOf(initial?.secondaryCurrency ?: defaultSecondaryCurrency) }
     var scope by remember { mutableStateOf(initial?.locationScope ?: "JAPAN") }
+    var showDayDatePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) strings.addExpense else strings.editButton) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text(strings.productLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = dayLabel, onValueChange = { dayLabel = it }, label = { Text(strings.dayLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = dayLabel,
+                        onValueChange = { dayLabel = it },
+                        label = { Text(strings.dayLabel) },
+                        trailingIcon = {
+                            IconButton(onClick = { showDayDatePicker = true }) {
+                                Icon(Icons.Filled.CalendarToday, contentDescription = strings.dayLabel)
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                     OutlinedTextField(value = storeName, onValueChange = { storeName = it }, label = { Text(strings.storeLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text(strings.qtyLabel) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = unitPrice, onValueChange = { unitPrice = it }, label = { Text(strings.unitPriceYen) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = quantity,
+                        onValueChange = { quantity = InputSanitizers.filterIntInput(it, maxLength = 5) },
+                        label = { Text(strings.qtyLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = unitPrice,
+                        onValueChange = { unitPrice = InputSanitizers.filterDecimalInput(it, maxLength = 12) },
+                        label = { Text(strings.unitPriceYen) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = primaryCur, onValueChange = { primaryCur = it.take(8) }, label = { Text("${strings.currencyLabel} 1") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -383,4 +422,24 @@ private fun JapanExpenseDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancelButton) } }
     )
+
+    if (showDayDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = InputSanitizers.isoDateToUtcMillis(dayLabel) ?: System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDayDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { dayLabel = InputSanitizers.utcMillisToIsoDate(it) }
+                    showDayDatePicker = false
+                }) { Text(strings.saveButton) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDayDatePicker = false }) { Text(strings.cancelButton) }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
