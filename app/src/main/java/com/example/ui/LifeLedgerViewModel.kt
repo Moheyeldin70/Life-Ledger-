@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.LifeLedgerRepository
 import com.example.data.local.CustomColumnSpec
+import com.example.data.local.SavedTrackerTemplate
 import com.example.data.local.SeedDataProvider
 import com.example.data.local.TrackerTemplateSpec
 import com.example.data.model.BudgetRule
@@ -18,21 +19,44 @@ import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
+import com.example.data.model.OrganizationCodec
+import com.example.data.model.PinnedItem
 import com.example.data.model.PlannerBlock
+import com.example.data.model.PlannerViewStyle
 import com.example.data.model.RevisionBlock
+import com.example.data.model.SavedAiPrompt
+import com.example.data.model.TodoGroupMode
 import com.example.data.model.TodoItem
+import com.example.data.model.TodoSortMode
+import com.example.data.model.TodoSubtask
+import com.example.data.model.TodoViewStyle
+import com.example.data.model.TrashItem
 import com.example.data.model.TutoringSession
+import com.example.data.sync.AutoBackupMeta
+import com.example.data.sync.DataIntegrityReport
+import com.example.ai.AiActionProposal
+import com.example.ai.AiBriefUiState
+import com.example.ai.AiChatMessage
+import com.example.ai.LifeLedgerAiService
 import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.HomeLayoutPreset
 import com.example.data.prefs.NavbarPosition
 import com.example.data.prefs.StartTab
 import com.example.data.prefs.UiDensity
 import com.example.data.prefs.UserSettings
+import com.example.domain.AnalyticsRangeFilter
+import com.example.domain.DashboardIntelligenceSnapshot
+import com.example.domain.LifeIntelligenceEngine
+import com.example.domain.TimelineEvent
 import com.example.i18n.stringsFor
 import com.example.pdf.PdfReportGenerator
 import com.example.pdf.ReportInputSnapshot
@@ -79,6 +103,22 @@ data class LifeLedgerUiState(
     val generatedReports: List<GeneratedReport> = emptyList(),
     val customTrackerTables: List<CustomTrackerTable> = emptyList(),
     val customTrackerRows: List<CustomTrackerRow> = emptyList(),
+    val goals: List<Goal> = emptyList(),
+    val goalMilestones: List<GoalMilestone> = emptyList(),
+    val goalProgressLogs: List<GoalProgressLog> = emptyList(),
+    val trashItems: List<TrashItem> = emptyList(),
+    val rangeFilter: AnalyticsRangeFilter = AnalyticsRangeFilter(),
+    val intelligenceSnapshot: DashboardIntelligenceSnapshot = LifeIntelligenceEngine.buildSnapshot(
+        todos = emptyList(), plannerBlocks = emptyList(), cashflow = emptyList(), japanExpenses = emptyList(),
+        fitnessRecords = emptyList(), tutoringSessions = emptyList(), revisionBlocks = emptyList(),
+        habitLogs = emptyList(), mediaItems = emptyList(), goals = emptyList(), goalMilestones = emptyList(),
+        goalProgressLogs = emptyList(), customTables = emptyList(), customRows = emptyList(),
+        settings = UserSettings(), currentStreak = 0, bestStreak = 0,
+        filter = AnalyticsRangeFilter(), todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    ),
+    val universalTimeline: List<TimelineEvent> = emptyList(),
+    val autoBackups: List<AutoBackupMeta> = emptyList(),
+    val integrityReport: DataIntegrityReport? = null,
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
     val conflictingSessionIds: Set<String> = emptySet(),
@@ -97,10 +137,29 @@ class LifeLedgerViewModel(
 
     private val repo = LifeLedgerRepository(application, db, currentUserId)
     private val pdfGenerator = PdfReportGenerator(application)
+    private val aiService = LifeLedgerAiService()
 
     private val isSyncing = MutableStateFlow(false)
     private val isGeneratingPdf = MutableStateFlow(false)
     private val syncErrorMessage = MutableStateFlow<String?>(null)
+    private val rangeFilterState = MutableStateFlow(AnalyticsRangeFilter())
+    private val autoBackupsState = MutableStateFlow<List<AutoBackupMeta>>(emptyList())
+    private val integrityReportState = MutableStateFlow<DataIntegrityReport?>(null)
+
+    private val _aiBriefState = MutableStateFlow<AiBriefUiState>(AiBriefUiState.Idle)
+    val aiBriefState: StateFlow<AiBriefUiState> = _aiBriefState
+
+    data class AiChatUiState(
+        val messages: List<AiChatMessage> = emptyList(),
+        val isStreaming: Boolean = false,
+        val includeWorkspaceContext: Boolean = true,
+        val errorMessage: String? = null,
+        val lastFailedPrompt: String? = null,
+        val pendingProposals: List<AiActionProposal> = emptyList()
+    )
+
+    private val _aiChatState = MutableStateFlow(AiChatUiState())
+    val aiChatState: StateFlow<AiChatUiState> = _aiChatState
 
     private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvent = _toastEvent.asSharedFlow()
@@ -109,8 +168,25 @@ class LifeLedgerViewModel(
     val undoEvent = _undoEvent.asSharedFlow()
 
     private var realtimeSyncJob: Job? = null
+    private var aiBriefJob: Job? = null
+    private var aiChatJob: Job? = null
+    private var hasAutoGeneratedBrief = false
 
     init {
+        viewModelScope.launch {
+            autoBackupsState.value = repo.syncManager.listAutoBackups()
+            val curSettings = repo.settingsRepo.settings.first()
+            if (curSettings.autoBackupEnabled) {
+                val now = System.currentTimeMillis()
+                val elapsed = now - curSettings.lastAutoBackupTimestamp
+                if (elapsed > 24L * 3600L * 1000L && autoBackupsState.value.isEmpty()) {
+                    repo.syncManager.createAutoBackup(curSettings, "daily").onSuccess {
+                        repo.settingsRepo.setLastAutoBackupTimestamp(now)
+                        autoBackupsState.value = repo.syncManager.listAutoBackups()
+                    }
+                }
+            }
+        }
         realtimeSyncJob = viewModelScope.launch {
             if (currentUserId.isNotBlank()) {
                 repo.prepareSessionForUser(userEmail, userDisplayName)
@@ -200,14 +276,65 @@ class LifeLedgerViewModel(
 
     private val coreD = combine(
         repo.customTrackerTables,
-        repo.customTrackerRows
-    ) { tables, rows ->
-        CoreGroupD(tables, rows)
+        repo.customTrackerRows,
+        repo.goals,
+        repo.goalMilestones,
+        repo.goalProgressLogs
+    ) { tables, rows, goals, milestones, goalLogs ->
+        CoreGroupD(tables, rows, goals, milestones, goalLogs)
     }
 
-    val uiState: StateFlow<LifeLedgerUiState> = combine(coreA, coreB, coreC, coreD) { a, b, c, d ->
+    private val coreE = combine(
+        repo.trashItems,
+        rangeFilterState,
+        autoBackupsState,
+        integrityReportState
+    ) { trash, range, backups, report ->
+        CoreGroupE(trash, range, backups, report)
+    }
+
+    val uiState: StateFlow<LifeLedgerUiState> = combine(coreA, coreB, coreC, coreD, coreE) { a, b, c, d, e ->
         val (curStreak, bestStreak) = calculateStreaks(b.habits)
         val conflicts = detectTutoringConflicts(b.tutoring)
+        val today = todayDate()
+        val intelligence = LifeIntelligenceEngine.buildSnapshot(
+            todos = a.todos,
+            plannerBlocks = a.planner,
+            cashflow = a.cashflow,
+            japanExpenses = a.japan,
+            fitnessRecords = b.fitness,
+            tutoringSessions = b.tutoring,
+            revisionBlocks = b.revision,
+            habitLogs = b.habits,
+            mediaItems = c.media,
+            goals = d.goals,
+            goalMilestones = d.goalMilestones,
+            goalProgressLogs = d.goalProgressLogs,
+            customTables = d.tables,
+            customRows = d.rows,
+            settings = a.settings,
+            currentStreak = curStreak,
+            bestStreak = bestStreak,
+            filter = e.rangeFilter,
+            todayIso = today
+        )
+        val timeline = LifeIntelligenceEngine.buildUniversalTimeline(
+            todos = a.todos,
+            plannerBlocks = a.planner,
+            cashflow = a.cashflow,
+            japanExpenses = a.japan,
+            fitnessRecords = b.fitness,
+            revisionBlocks = b.revision,
+            habitLogs = b.habits,
+            mediaItems = c.media,
+            goals = d.goals,
+            goalMilestones = d.goalMilestones,
+            goalProgressLogs = d.goalProgressLogs,
+            customTables = d.tables,
+            customRows = d.rows,
+            defaultCurrency = a.settings.defaultCurrency,
+            habitDiscreteMode = a.settings.habitDiscreteMode
+        )
         LifeLedgerUiState(
             settings = a.settings,
             todos = a.todos,
@@ -223,6 +350,15 @@ class LifeLedgerViewModel(
             generatedReports = c.reports,
             customTrackerTables = d.tables,
             customTrackerRows = d.rows,
+            goals = d.goals,
+            goalMilestones = d.goalMilestones,
+            goalProgressLogs = d.goalProgressLogs,
+            trashItems = e.trash,
+            rangeFilter = e.rangeFilter,
+            intelligenceSnapshot = intelligence,
+            universalTimeline = timeline,
+            autoBackups = e.autoBackups,
+            integrityReport = e.integrityReport,
             currentStreak = curStreak,
             bestStreak = bestStreak,
             conflictingSessionIds = conflicts,
@@ -262,7 +398,17 @@ class LifeLedgerViewModel(
 
     private data class CoreGroupD(
         val tables: List<CustomTrackerTable>,
-        val rows: List<CustomTrackerRow>
+        val rows: List<CustomTrackerRow>,
+        val goals: List<Goal>,
+        val goalMilestones: List<GoalMilestone>,
+        val goalProgressLogs: List<GoalProgressLog>
+    )
+
+    private data class CoreGroupE(
+        val trash: List<TrashItem>,
+        val rangeFilter: AnalyticsRangeFilter,
+        val autoBackups: List<AutoBackupMeta>,
+        val integrityReport: DataIntegrityReport?
     )
 
     fun todayDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -404,6 +550,71 @@ class LifeLedgerViewModel(
         syncCurrentProfile()
     }
 
+    fun setShowDashboardHero(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardHero(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardAiBrief(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardAiBrief(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardTodaysTasks(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardTodaysTasks(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardTodaysStudy(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardTodaysStudy(show)
+        syncCurrentProfile()
+    }
+
+    fun setShowDashboardGoals(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardGoals(show)
+    }
+
+    fun setShowDashboardDeadlines(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardDeadlines(show)
+    }
+
+    fun setShowDashboardMilestones(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardMilestones(show)
+    }
+
+    fun setShowDashboardRecentActivity(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardRecentActivity(show)
+    }
+
+    fun setRangeFilter(filter: AnalyticsRangeFilter) {
+        rangeFilterState.value = filter
+    }
+
+    fun setAiModulePermission(module: String, allowed: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setAiModulePermission(module, allowed)
+    }
+
+    fun setHomeLayoutPreset(preset: HomeLayoutPreset) = viewModelScope.launch {
+        repo.settingsRepo.setHomeLayoutPreset(preset)
+        syncCurrentProfile()
+    }
+
+    fun setDashboardKpiColumns(cols: Int) = viewModelScope.launch {
+        repo.settingsRepo.setDashboardKpiColumns(cols)
+        syncCurrentProfile()
+    }
+
+    fun setDashboardGreetingTagline(tagline: String) = viewModelScope.launch {
+        repo.settingsRepo.setDashboardGreetingTagline(tagline)
+        syncCurrentProfile()
+    }
+
+    fun resetHomeCustomization() = viewModelScope.launch {
+        repo.settingsRepo.resetHomeCustomizationToDefaults()
+        syncCurrentProfile()
+        _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).appearanceResetNotice)
+    }
+
     fun setConfirmBeforeDelete(confirm: Boolean) = viewModelScope.launch {
         repo.settingsRepo.setConfirmBeforeDelete(confirm)
         syncCurrentProfile()
@@ -435,6 +646,376 @@ class LifeLedgerViewModel(
         _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).appearanceResetNotice)
     }
 
+    // --- Universal Pinning & Workspace Organization ---
+    fun setShowDashboardPinned(show: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setShowDashboardPinned(show)
+    }
+
+    fun togglePin(item: PinnedItem) = viewModelScope.launch {
+        val currentJson = uiState.value.settings.pinnedItemsJson
+        val (updatedJson, nowPinned) = OrganizationCodec.togglePinnedItem(currentJson, item)
+        repo.settingsRepo.setPinnedItemsJson(updatedJson)
+        val strings = stringsFor(uiState.value.settings.language)
+        _toastEvent.tryEmit("${if (nowPinned) strings.pinLabel else strings.unpinLabel}: ${item.title}")
+    }
+
+    fun movePinnedItem(key: String, delta: Int) = viewModelScope.launch {
+        val updated = OrganizationCodec.movePinnedItem(uiState.value.settings.pinnedItemsJson, key, delta)
+        repo.settingsRepo.setPinnedItemsJson(updated)
+    }
+
+    fun renamePinnedItem(key: String, newTitle: String) = viewModelScope.launch {
+        val updated = OrganizationCodec.renamePinnedItem(uiState.value.settings.pinnedItemsJson, key, newTitle)
+        repo.settingsRepo.setPinnedItemsJson(updated)
+    }
+
+    fun moveNavTab(tabKey: String, delta: Int) = viewModelScope.launch {
+        val current = uiState.value.settings.orderedNavTabs()
+        repo.settingsRepo.setNavTabOrder(OrganizationCodec.moveKeyInOrder(current, tabKey, delta))
+    }
+
+    fun renameNavTab(tabKey: String, newName: String) = viewModelScope.launch {
+        val map = uiState.value.settings.navTabNames().toMutableMap()
+        if (newName.trim().isBlank()) map.remove(tabKey) else map[tabKey] = newName.trim()
+        repo.settingsRepo.setNavTabNames(map)
+    }
+
+    fun moveHomeSection(sectionKey: String, delta: Int) = viewModelScope.launch {
+        val current = uiState.value.settings.orderedHomeSections()
+        repo.settingsRepo.setHomeSectionOrder(OrganizationCodec.moveKeyInOrder(current, sectionKey, delta))
+    }
+
+    fun renameHomeSection(sectionKey: String, newName: String) = viewModelScope.launch {
+        val map = uiState.value.settings.homeSectionNames().toMutableMap()
+        if (newName.trim().isBlank()) map.remove(sectionKey) else map[sectionKey] = newName.trim()
+        repo.settingsRepo.setHomeSectionNames(map)
+    }
+
+    fun moveBuiltinTracker(routeKey: String, delta: Int) = viewModelScope.launch {
+        val current = uiState.value.settings.orderedBuiltinTrackers()
+        repo.settingsRepo.setBuiltinTrackersOrder(OrganizationCodec.moveKeyInOrder(current, routeKey, delta))
+    }
+
+    fun renameBuiltinTracker(routeKey: String, newName: String) = viewModelScope.launch {
+        val map = uiState.value.settings.builtinTrackerNames().toMutableMap()
+        if (newName.trim().isBlank()) map.remove(routeKey) else map[routeKey] = newName.trim()
+        repo.settingsRepo.setBuiltinTrackersNames(map)
+    }
+
+    fun resetOrganizationCustomization() = viewModelScope.launch {
+        repo.settingsRepo.resetOrganizationCustomization()
+        _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).appearanceResetNotice)
+    }
+
+    // --- Saved AI Prompts ---
+    fun saveAiPrompt(title: String, prompt: String) = viewModelScope.launch {
+        val trimmed = prompt.trim()
+        if (trimmed.isBlank()) return@launch
+        val current = uiState.value.settings.savedAiPrompts().toMutableList()
+        val finalTitle = title.trim().ifBlank { trimmed.take(36) }
+        current.add(0, SavedAiPrompt(title = finalTitle, prompt = trimmed))
+        repo.settingsRepo.setSavedAiPromptsJson(OrganizationCodec.encodeSavedAiPrompts(current))
+    }
+
+    fun renameAiPrompt(id: String, newTitle: String) = viewModelScope.launch {
+        val trimmed = newTitle.trim()
+        if (trimmed.isBlank()) return@launch
+        val updated = uiState.value.settings.savedAiPrompts().map {
+            if (it.id == id) it.copy(title = trimmed) else it
+        }
+        repo.settingsRepo.setSavedAiPromptsJson(OrganizationCodec.encodeSavedAiPrompts(updated))
+    }
+
+    fun deleteAiPrompt(id: String) = viewModelScope.launch {
+        val updated = uiState.value.settings.savedAiPrompts().filterNot { it.id == id }
+        repo.settingsRepo.setSavedAiPromptsJson(OrganizationCodec.encodeSavedAiPrompts(updated))
+    }
+
+    // --- Productivity Customization ---
+    fun setTodoSortMode(mode: TodoSortMode) = viewModelScope.launch { repo.settingsRepo.setTodoSortMode(mode) }
+    fun setTodoGroupMode(mode: TodoGroupMode) = viewModelScope.launch { repo.settingsRepo.setTodoGroupMode(mode) }
+    fun setTodoViewStyle(style: TodoViewStyle) = viewModelScope.launch { repo.settingsRepo.setTodoViewStyle(style) }
+    fun setTodoShowCompleted(show: Boolean) = viewModelScope.launch { repo.settingsRepo.setTodoShowCompleted(show) }
+    fun setPlannerSortMode(mode: TodoSortMode) = viewModelScope.launch { repo.settingsRepo.setPlannerSortMode(mode) }
+    fun setPlannerViewStyle(style: PlannerViewStyle) = viewModelScope.launch { repo.settingsRepo.setPlannerViewStyle(style) }
+    fun setPlannerShowCompleted(show: Boolean) = viewModelScope.launch { repo.settingsRepo.setPlannerShowCompleted(show) }
+
+    fun addTodoCategory(cat: String) = viewModelScope.launch {
+        val trimmed = cat.trim()
+        if (trimmed.isBlank()) return@launch
+        val current = uiState.value.settings.customTodoCategories()
+        if (!current.contains(trimmed)) repo.settingsRepo.setTodoCategories(current + trimmed)
+    }
+
+    fun renameTodoCategory(oldCat: String, newCat: String) = viewModelScope.launch {
+        val trimmed = newCat.trim()
+        if (trimmed.isBlank()) return@launch
+        val updated = uiState.value.settings.customTodoCategories().map { if (it == oldCat) trimmed else it }
+        repo.settingsRepo.setTodoCategories(updated)
+        uiState.value.todos.filter { it.category == oldCat }.forEach {
+            repo.upsertTodo(it.copy(category = trimmed))
+        }
+    }
+
+    fun deleteTodoCategory(cat: String) = viewModelScope.launch {
+        val current = uiState.value.settings.customTodoCategories()
+        if (current.size <= 1) return@launch
+        repo.settingsRepo.setTodoCategories(current.filterNot { it == cat })
+    }
+
+    fun moveTodoCategory(cat: String, delta: Int) = viewModelScope.launch {
+        val current = uiState.value.settings.customTodoCategories()
+        repo.settingsRepo.setTodoCategories(OrganizationCodec.moveKeyInOrder(current, cat, delta))
+    }
+
+    fun addPlannerTag(tag: String) = viewModelScope.launch {
+        val trimmed = tag.trim()
+        if (trimmed.isBlank()) return@launch
+        val current = uiState.value.settings.customPlannerTags()
+        if (!current.contains(trimmed)) repo.settingsRepo.setPlannerTags(current + trimmed)
+    }
+
+    fun renamePlannerTag(oldTag: String, newTag: String) = viewModelScope.launch {
+        val trimmed = newTag.trim()
+        if (trimmed.isBlank()) return@launch
+        val updated = uiState.value.settings.customPlannerTags().map { if (it == oldTag) trimmed else it }
+        repo.settingsRepo.setPlannerTags(updated)
+        uiState.value.plannerBlocks.filter { it.subjectOrTag == oldTag }.forEach {
+            repo.upsertPlannerBlock(it.copy(subjectOrTag = trimmed))
+        }
+    }
+
+    fun deletePlannerTag(tag: String) = viewModelScope.launch {
+        val current = uiState.value.settings.customPlannerTags()
+        if (current.size <= 1) return@launch
+        repo.settingsRepo.setPlannerTags(current.filterNot { it == tag })
+    }
+
+    fun addPlannerViewType(viewName: String) = viewModelScope.launch {
+        val trimmed = viewName.trim()
+        if (trimmed.isBlank()) return@launch
+        val current = uiState.value.settings.customPlannerViewTypes()
+        if (!current.contains(trimmed)) repo.settingsRepo.setPlannerViewTypes(current + trimmed)
+    }
+
+    fun renamePlannerViewType(oldView: String, newView: String) = viewModelScope.launch {
+        val trimmed = newView.trim()
+        if (trimmed.isBlank()) return@launch
+        val updated = uiState.value.settings.customPlannerViewTypes().map { if (it == oldView) trimmed else it }
+        repo.settingsRepo.setPlannerViewTypes(updated)
+        uiState.value.plannerBlocks.filter { it.viewType == oldView }.forEach {
+            repo.upsertPlannerBlock(it.copy(viewType = trimmed))
+        }
+    }
+
+    fun deletePlannerViewType(viewName: String) = viewModelScope.launch {
+        val current = uiState.value.settings.customPlannerViewTypes()
+        if (current.size <= 1) return@launch
+        repo.settingsRepo.setPlannerViewTypes(current.filterNot { it == viewName })
+    }
+
+    fun resetProductivityCustomization() = viewModelScope.launch {
+        repo.settingsRepo.resetProductivityCustomization()
+    }
+
+    // --- AI Brief & AI Assistant ---
+    fun ensureInitialAiBrief() {
+        if (hasAutoGeneratedBrief) return
+        if (_aiBriefState.value is AiBriefUiState.Idle) {
+            hasAutoGeneratedBrief = true
+            generateAiBrief()
+        }
+    }
+
+    fun generateAiBrief() {
+        aiBriefJob?.cancel()
+        aiBriefJob = viewModelScope.launch {
+            _aiBriefState.value = AiBriefUiState.Loading
+            var latestText = ""
+            try {
+                aiService.streamDailyBrief(uiState.value).collect { partial ->
+                    latestText = partial
+                    _aiBriefState.value = AiBriefUiState.Streaming(partial)
+                }
+                if (latestText.isBlank()) {
+                    _aiBriefState.value = AiBriefUiState.Error("Empty AI brief response received.")
+                } else {
+                    _aiBriefState.value = AiBriefUiState.Success(latestText)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w("LifeLedgerVM", "AI brief error: ${t.message}", t)
+                _aiBriefState.value = AiBriefUiState.Error(
+                    t.localizedMessage?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                )
+            }
+        }
+    }
+
+    fun setAiIncludeWorkspaceContext(include: Boolean) {
+        _aiChatState.value = _aiChatState.value.copy(includeWorkspaceContext = include)
+    }
+
+    fun clearAiChat() {
+        aiChatJob?.cancel()
+        _aiChatState.value = _aiChatState.value.copy(
+            messages = emptyList(),
+            isStreaming = false,
+            errorMessage = null,
+            lastFailedPrompt = null
+        )
+    }
+
+    fun retryLastAiChatPrompt() {
+        val failed = _aiChatState.value.lastFailedPrompt ?: return
+        val historyWithoutFailedUser = _aiChatState.value.messages.dropLastWhile { it.isUser && it.text == failed }
+        _aiChatState.value = _aiChatState.value.copy(
+            messages = historyWithoutFailedUser,
+            errorMessage = null,
+            lastFailedPrompt = null
+        )
+        sendAiChatMessage(failed)
+    }
+
+    fun sendAiChatMessage(rawPrompt: String) {
+        val trimmed = rawPrompt.trim()
+        if (trimmed.isBlank() || _aiChatState.value.isStreaming) return
+
+        val historySnapshot = _aiChatState.value.messages
+        val userMessage = AiChatMessage(
+            id = UUID.randomUUID().toString(),
+            isUser = true,
+            text = trimmed
+        )
+        val assistantId = UUID.randomUUID().toString()
+        val placeholderAssistant = AiChatMessage(
+            id = assistantId,
+            isUser = false,
+            text = ""
+        )
+
+        _aiChatState.value = _aiChatState.value.copy(
+            messages = historySnapshot + userMessage + placeholderAssistant,
+            isStreaming = true,
+            errorMessage = null,
+            lastFailedPrompt = null
+        )
+
+        aiChatJob?.cancel()
+        aiChatJob = viewModelScope.launch {
+            var latestReply = ""
+            try {
+                aiService.streamChatReply(
+                    history = historySnapshot,
+                    userPrompt = trimmed,
+                    state = uiState.value,
+                    includeWorkspaceContext = _aiChatState.value.includeWorkspaceContext
+                ).collect { partial ->
+                    latestReply = partial
+                    _aiChatState.value = _aiChatState.value.copy(
+                        messages = _aiChatState.value.messages.map { msg ->
+                            if (msg.id == assistantId) msg.copy(text = partial) else msg
+                        }
+                    )
+                }
+                if (latestReply.isBlank()) {
+                    _aiChatState.value = _aiChatState.value.copy(
+                        messages = _aiChatState.value.messages.filterNot { it.id == assistantId },
+                        isStreaming = false,
+                        errorMessage = "Empty AI response received.",
+                        lastFailedPrompt = trimmed
+                    )
+                } else {
+                    val (cleanReply, proposal) = LifeLedgerAiService.parseActionProposal(latestReply)
+                    _aiChatState.value = _aiChatState.value.copy(
+                        messages = _aiChatState.value.messages.map { msg ->
+                            if (msg.id == assistantId) msg.copy(text = cleanReply.ifBlank { latestReply }) else msg
+                        },
+                        isStreaming = false,
+                        pendingProposals = if (proposal != null) {
+                            _aiChatState.value.pendingProposals + proposal
+                        } else {
+                            _aiChatState.value.pendingProposals
+                        }
+                    )
+                }
+            } catch (ce: CancellationException) {
+                _aiChatState.value = _aiChatState.value.copy(isStreaming = false)
+                throw ce
+            } catch (t: Throwable) {
+                Log.w("LifeLedgerVM", "AI chat error: ${t.message}", t)
+                _aiChatState.value = _aiChatState.value.copy(
+                    messages = _aiChatState.value.messages.filterNot { it.id == assistantId && it.text.isBlank() },
+                    isStreaming = false,
+                    errorMessage = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName,
+                    lastFailedPrompt = trimmed
+                )
+            }
+        }
+    }
+
+    fun approveAiProposal(proposal: AiActionProposal) = viewModelScope.launch {
+        val date = proposal.date.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: todayDate()
+        val cur = uiState.value.settings.defaultCurrency.ifBlank { "EGP" }
+        when (proposal.actionType) {
+            "ADD_TODO" -> repo.upsertTodo(
+                TodoItem(
+                    title = proposal.title,
+                    category = proposal.category.ifBlank { "Personal" },
+                    dueDate = proposal.date,
+                    notes = proposal.summary
+                )
+            )
+            "ADD_CASHFLOW" -> repo.upsertCashflowEntry(
+                CashflowEntry(
+                    date = date,
+                    type = if (proposal.entryType == "INCOME") "INCOME" else "EXPENSE",
+                    partyOrItem = proposal.title,
+                    category = proposal.category.ifBlank { "General" },
+                    amount = proposal.amount.coerceAtLeast(0.0),
+                    currency = cur,
+                    notes = proposal.summary
+                )
+            )
+            "ADD_GOAL" -> repo.upsertGoal(
+                Goal(
+                    title = proposal.title,
+                    description = proposal.summary,
+                    category = proposal.category.ifBlank { "Personal" },
+                    targetValue = proposal.targetValue.coerceAtLeast(1.0),
+                    unit = proposal.unit.ifBlank { "%" },
+                    deadline = proposal.date
+                )
+            )
+            "ADD_FITNESS" -> repo.upsertFitnessRecord(
+                FitnessRecord(
+                    date = date,
+                    weightKg = proposal.weightKg.coerceAtLeast(20.0),
+                    notes = proposal.summary
+                )
+            )
+            "ADD_REVISION" -> repo.upsertRevisionBlock(
+                RevisionBlock(
+                    date = date,
+                    dayLabel = date,
+                    subject = proposal.subject.ifBlank { "Study" },
+                    topic = proposal.title,
+                    durationMinutes = proposal.durationMinutes.coerceAtLeast(10),
+                    notes = proposal.summary
+                )
+            )
+        }
+        dismissAiProposal(proposal.id)
+        _toastEvent.tryEmit("${stringsFor(uiState.value.settings.language).os.aiApproveAction}: ${proposal.title}")
+    }
+
+    fun dismissAiProposal(id: String) {
+        _aiChatState.value = _aiChatState.value.copy(
+            pendingProposals = _aiChatState.value.pendingProposals.filterNot { it.id == id }
+        )
+    }
+
     // --- Todos ---
     fun upsertTodo(item: TodoItem) = viewModelScope.launch {
         repo.upsertTodo(item).onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
@@ -444,6 +1025,46 @@ class LifeLedgerViewModel(
         val nextDone = !item.isCompleted
         repo.upsertTodo(item.copy(isCompleted = nextDone, completedAt = if (nextDone) System.currentTimeMillis() else null))
             .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun toggleTodoSubtask(item: TodoItem, subtaskId: String) = viewModelScope.launch {
+        val updated = OrganizationCodec.parseSubtasksJson(item.subtasksJson).map { sub ->
+            if (sub.id == subtaskId) sub.copy(done = !sub.done) else sub
+        }
+        repo.upsertTodo(item.copy(subtasksJson = OrganizationCodec.encodeSubtasksJson(updated)))
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun duplicateTodo(item: TodoItem) = viewModelScope.launch {
+        repo.upsertTodo(
+            item.copy(
+                id = UUID.randomUUID().toString(),
+                title = "${item.title} (Copy)",
+                isCompleted = false,
+                completedAt = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun moveTodoOrder(visibleIds: List<String>, todoId: String, delta: Int) = viewModelScope.launch {
+        val updated = OrganizationCodec.moveStringIdWithSeed(
+            currentOrder = uiState.value.settings.todoCustomOrder(),
+            visibleIds = visibleIds,
+            targetId = todoId,
+            delta = delta
+        )
+        repo.settingsRepo.setTodoCustomOrder(updated)
+    }
+
+    fun clearCompletedTodos() = viewModelScope.launch {
+        val completed = uiState.value.todos.filter { it.isCompleted }
+        completed.forEach { repo.deleteTodo(it.id) }
+        if (completed.isNotEmpty()) {
+            _undoEvent.tryEmit(UndoableDelete("${completed.size} completed") {
+                completed.forEach { repo.upsertTodo(it) }
+            })
+        }
     }
 
     fun deleteTodo(item: TodoItem) = viewModelScope.launch {
@@ -459,6 +1080,37 @@ class LifeLedgerViewModel(
     fun togglePlannerBlock(item: PlannerBlock) = viewModelScope.launch {
         repo.upsertPlannerBlock(item.copy(isCompleted = !item.isCompleted))
             .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun duplicatePlannerBlock(item: PlannerBlock) = viewModelScope.launch {
+        repo.upsertPlannerBlock(
+            item.copy(
+                id = UUID.randomUUID().toString(),
+                title = "${item.title} (Copy)",
+                isCompleted = false,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun movePlannerOrder(visibleIds: List<String>, blockId: String, delta: Int) = viewModelScope.launch {
+        val updated = OrganizationCodec.moveStringIdWithSeed(
+            currentOrder = uiState.value.settings.plannerCustomOrder(),
+            visibleIds = visibleIds,
+            targetId = blockId,
+            delta = delta
+        )
+        repo.settingsRepo.setPlannerCustomOrder(updated)
+    }
+
+    fun clearCompletedPlannerBlocks() = viewModelScope.launch {
+        val completed = uiState.value.plannerBlocks.filter { it.isCompleted }
+        completed.forEach { repo.deletePlannerBlock(it.id) }
+        if (completed.isNotEmpty()) {
+            _undoEvent.tryEmit(UndoableDelete("${completed.size} completed") {
+                completed.forEach { repo.upsertPlannerBlock(it) }
+            })
+        }
     }
 
     fun deletePlannerBlock(item: PlannerBlock) = viewModelScope.launch {
@@ -501,6 +1153,19 @@ class LifeLedgerViewModel(
     fun deleteBudgetRule(rule: BudgetRule) = viewModelScope.launch {
         repo.deleteBudgetRule(rule.id)
         _undoEvent.tryEmit(UndoableDelete(rule.name) { repo.upsertBudgetRule(rule) })
+    }
+
+    fun moveBudgetRule(rule: BudgetRule, delta: Int) = viewModelScope.launch {
+        val sorted = uiState.value.budgetRules.sortedBy { it.sortOrder }.toMutableList()
+        val idx = sorted.indexOfFirst { it.id == rule.id }
+        if (idx < 0) return@launch
+        val target = (idx + delta).coerceIn(0, sorted.lastIndex)
+        if (target == idx) return@launch
+        val moved = sorted.removeAt(idx)
+        sorted.add(target, moved)
+        sorted.forEachIndexed { index, r ->
+            if (r.sortOrder != index) repo.upsertBudgetRule(r.copy(sortOrder = index))
+        }
     }
 
     fun applyStarterBudgetSplit() = viewModelScope.launch {
@@ -809,9 +1474,35 @@ class LifeLedgerViewModel(
         })
     }
 
+    fun moveCustomTrackerTable(table: CustomTrackerTable, delta: Int) = viewModelScope.launch {
+        val sorted = uiState.value.customTrackerTables.sortedBy { it.sortOrder }.toMutableList()
+        val idx = sorted.indexOfFirst { it.id == table.id }
+        if (idx < 0) return@launch
+        val target = (idx + delta).coerceIn(0, sorted.lastIndex)
+        if (target == idx) return@launch
+        val moved = sorted.removeAt(idx)
+        sorted.add(target, moved)
+        sorted.forEachIndexed { index, t ->
+            if (t.sortOrder != index) repo.upsertCustomTrackerTable(t.copy(sortOrder = index))
+        }
+    }
+
     fun upsertCustomTrackerRow(row: CustomTrackerRow) = viewModelScope.launch {
         repo.upsertCustomTrackerRow(row)
             .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Sync error") }
+    }
+
+    fun moveCustomTrackerRow(row: CustomTrackerRow, tableRows: List<CustomTrackerRow>, delta: Int) = viewModelScope.launch {
+        val sorted = tableRows.sortedBy { it.sortOrder }.toMutableList()
+        val idx = sorted.indexOfFirst { it.id == row.id }
+        if (idx < 0) return@launch
+        val target = (idx + delta).coerceIn(0, sorted.lastIndex)
+        if (target == idx) return@launch
+        val moved = sorted.removeAt(idx)
+        sorted.add(target, moved)
+        sorted.forEachIndexed { index, r ->
+            if (r.sortOrder != index) repo.upsertCustomTrackerRow(r.copy(sortOrder = index))
+        }
     }
 
     fun deleteCustomTrackerRow(row: CustomTrackerRow) = viewModelScope.launch {
@@ -875,6 +1566,12 @@ class LifeLedgerViewModel(
         _toastEvent.tryEmit("Deleted ${report.reportCode}")
     }
 
+    fun renameReport(reportId: String, newTitle: String) = viewModelScope.launch {
+        val map = uiState.value.settings.reportCustomTitles().toMutableMap()
+        if (newTitle.trim().isBlank()) map.remove(reportId) else map[reportId] = newTitle.trim()
+        repo.settingsRepo.setReportCustomTitles(map)
+    }
+
     // --- Cloud Sync & JSON/CSV Backup ---
     fun syncNow() = viewModelScope.launch {
         if (currentUserId.isBlank()) {
@@ -899,15 +1596,176 @@ class LifeLedgerViewModel(
 
     suspend fun buildJsonExport(): String = repo.syncManager.exportAllToJson(uiState.value.settings)
     suspend fun buildCsvExport(): String = repo.syncManager.exportAllToCsvBundle()
+    suspend fun buildEncryptedBackup(password: String): Result<String> =
+        repo.syncManager.exportEncryptedBackup(uiState.value.settings, password)
 
     fun importJsonBackup(jsonText: String) = viewModelScope.launch {
-        val res = repo.syncManager.importAndMergeJson(jsonText)
+        val res = repo.syncManager.importAndMergeJson(jsonText) { uiJson ->
+            repo.settingsRepo.applyImportedPreferences(uiJson)
+        }
         res.onSuccess { stats ->
             _toastEvent.tryEmit("Merged ${stats.insertedOrUpdated} records (${stats.keptNewerLocal} newer local kept)")
             if (currentUserId.isNotBlank()) syncNow()
         }.onFailure { err ->
             _toastEvent.tryEmit("Invalid JSON backup: ${err.message}")
         }
+    }
+
+    fun importEncryptedBackup(encryptedText: String, password: String) = viewModelScope.launch {
+        val res = repo.syncManager.importEncryptedBackup(encryptedText, password) { uiJson ->
+            repo.settingsRepo.applyImportedPreferences(uiJson)
+        }
+        res.onSuccess { stats ->
+            _toastEvent.tryEmit("Decrypted & merged ${stats.insertedOrUpdated} records")
+            if (currentUserId.isNotBlank()) syncNow()
+        }.onFailure { err ->
+            _toastEvent.tryEmit(err.message ?: "Decryption failed")
+        }
+    }
+
+    fun importCsvRecords(csvText: String) = viewModelScope.launch {
+        val res = repo.syncManager.importCsvRecords(csvText)
+        res.onSuccess { r ->
+            _toastEvent.tryEmit("Imported ${r.importedCount} CSV rows (${r.skippedInvalidCount} skipped)")
+        }.onFailure { err ->
+            _toastEvent.tryEmit("CSV import error: ${err.message}")
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.settingsRepo.setAutoBackupEnabled(enabled)
+    }
+
+    fun refreshAutoBackups() = viewModelScope.launch {
+        autoBackupsState.value = repo.syncManager.listAutoBackups()
+    }
+
+    fun createAutoBackupNow(reason: String = "manual") = viewModelScope.launch {
+        repo.syncManager.createAutoBackup(uiState.value.settings, reason).onSuccess {
+            repo.settingsRepo.setLastAutoBackupTimestamp(System.currentTimeMillis())
+            autoBackupsState.value = repo.syncManager.listAutoBackups()
+            _toastEvent.tryEmit("Backup created: ${it.fileName}")
+        }.onFailure {
+            _toastEvent.tryEmit("Backup failed: ${it.message}")
+        }
+    }
+
+    fun restoreAutoBackup(fileName: String) = viewModelScope.launch {
+        repo.syncManager.restoreAutoBackup(fileName) { uiJson ->
+            repo.settingsRepo.applyImportedPreferences(uiJson)
+        }.onSuccess { stats ->
+            _toastEvent.tryEmit("Restored ${stats.insertedOrUpdated} records")
+        }.onFailure {
+            _toastEvent.tryEmit("Restore failed: ${it.message}")
+        }
+    }
+
+    fun runIntegrityCheck() = viewModelScope.launch {
+        val report = repo.syncManager.runDataIntegrityCheck()
+        integrityReportState.value = report
+    }
+
+    fun repairIntegrityIssues() = viewModelScope.launch {
+        val report = integrityReportState.value ?: repo.syncManager.runDataIntegrityCheck()
+        val fixed = repo.syncManager.repairIntegrityIssues(report)
+        integrityReportState.value = repo.syncManager.runDataIntegrityCheck()
+        _toastEvent.tryEmit("Repaired $fixed duplicate/orphan records")
+    }
+
+    // --- Trash & Recovery ---
+    fun restoreTrashItem(trash: TrashItem) = viewModelScope.launch {
+        val ok = repo.restoreTrashItem(trash)
+        if (ok) _toastEvent.tryEmit("Restored: ${trash.title}")
+    }
+
+    fun permanentlyDeleteTrashItem(id: String) = viewModelScope.launch {
+        repo.permanentlyDeleteTrashItem(id)
+    }
+
+    fun emptyTrash() = viewModelScope.launch {
+        repo.emptyTrash()
+    }
+
+    // --- Goals & Milestones ---
+    fun upsertGoal(goal: Goal) = viewModelScope.launch {
+        val autoComplete = goal.targetValue > 0.0 && goal.currentValue >= goal.targetValue
+        repo.upsertGoal(goal.copy(isCompleted = goal.isCompleted || autoComplete))
+    }
+
+    fun deleteGoal(goalId: String) = viewModelScope.launch {
+        repo.deleteGoal(goalId)
+        _toastEvent.tryEmit(stringsFor(uiState.value.settings.language).os.moveToTrashNotice)
+    }
+
+    fun logGoalProgress(goal: Goal, delta: Double, note: String = "") = viewModelScope.launch {
+        val nextValue = (goal.currentValue + delta).coerceAtLeast(0.0)
+        val completed = goal.targetValue > 0.0 && nextValue >= goal.targetValue
+        repo.upsertGoal(goal.copy(currentValue = nextValue, isCompleted = completed || goal.isCompleted))
+        repo.upsertGoalProgressLog(
+            GoalProgressLog(
+                goalId = goal.id,
+                date = todayDate(),
+                valueDelta = delta,
+                totalAfter = nextValue,
+                note = note.trim()
+            )
+        )
+        // Auto-complete any milestone whose targetThreshold is reached
+        uiState.value.goalMilestones
+            .filter { it.goalId == goal.id && !it.isCompleted && it.targetThreshold > 0.0 && nextValue >= it.targetThreshold }
+            .forEach { ms ->
+                repo.upsertGoalMilestone(ms.copy(isCompleted = true, completedAt = System.currentTimeMillis()))
+            }
+    }
+
+    fun upsertGoalMilestone(ms: GoalMilestone) = viewModelScope.launch {
+        repo.upsertGoalMilestone(ms)
+    }
+
+    fun toggleGoalMilestone(ms: GoalMilestone) = viewModelScope.launch {
+        val next = !ms.isCompleted
+        repo.upsertGoalMilestone(ms.copy(isCompleted = next, completedAt = if (next) System.currentTimeMillis() else null))
+    }
+
+    fun deleteGoalMilestone(id: String) = viewModelScope.launch {
+        repo.deleteGoalMilestone(id)
+    }
+
+    // --- Saved Custom Tracker Templates ---
+    fun saveCustomTrackerAsTemplate(table: CustomTrackerTable) = viewModelScope.launch {
+        val current = SeedDataProvider.parseSavedTemplates(uiState.value.settings.customTrackerTemplatesJson).toMutableList()
+        current.add(
+            0,
+            SavedTrackerTemplate(
+                title = table.title,
+                description = table.description,
+                viewMode = table.viewMode,
+                accentColorHex = table.accentColorHex,
+                columns = SeedDataProvider.parseColumnsJson(table.columnsJson)
+            )
+        )
+        repo.settingsRepo.setCustomTrackerTemplatesJson(SeedDataProvider.encodeSavedTemplates(current))
+        _toastEvent.tryEmit("${stringsFor(uiState.value.settings.language).os.saveAsTemplateButton}: ${table.title}")
+    }
+
+    fun deleteSavedTrackerTemplate(templateId: String) = viewModelScope.launch {
+        val updated = SeedDataProvider.parseSavedTemplates(uiState.value.settings.customTrackerTemplatesJson)
+            .filterNot { it.id == templateId }
+        repo.settingsRepo.setCustomTrackerTemplatesJson(SeedDataProvider.encodeSavedTemplates(updated))
+    }
+
+    fun instantiateSavedTrackerTemplate(tpl: SavedTrackerTemplate) = viewModelScope.launch {
+        repo.upsertCustomTrackerTable(
+            CustomTrackerTable(
+                title = tpl.title,
+                description = tpl.description,
+                templateKey = "USER_TEMPLATE",
+                viewMode = tpl.viewMode,
+                columnsJson = SeedDataProvider.encodeColumnsJson(tpl.columns),
+                accentColorHex = tpl.accentColorHex,
+                sortOrder = uiState.value.customTrackerTables.size
+            )
+        )
     }
 
     fun executeUndo(undo: UndoableDelete) = viewModelScope.launch {

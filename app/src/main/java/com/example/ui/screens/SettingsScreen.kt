@@ -35,11 +35,13 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,17 +63,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.TrashItem
 import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.HomeLayoutPreset
 import com.example.data.prefs.NavbarPosition
 import com.example.data.prefs.StartTab
 import com.example.data.prefs.UiDensity
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
+import com.example.ui.components.CurrencySelectorField
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.MoveUpDownButtons
+import com.example.ui.components.RenameItemDialog
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -94,9 +102,24 @@ fun SettingsScreen(
     onUpdateStartTab: (StartTab) -> Unit,
     onUpdateShowTopBarLangToggle: (Boolean) -> Unit,
     onUpdateShowTopBarThemeToggle: (Boolean) -> Unit,
+    onUpdateShowDashboardHero: (Boolean) -> Unit,
+    onUpdateShowDashboardPinned: (Boolean) -> Unit = {},
+    onUpdateShowDashboardAiBrief: (Boolean) -> Unit,
     onUpdateShowDashboardQuickActions: (Boolean) -> Unit,
     onUpdateShowDashboardKpis: (Boolean) -> Unit,
     onUpdateShowDashboardCashflowChart: (Boolean) -> Unit,
+    onUpdateShowDashboardGoals: (Boolean) -> Unit = {},
+    onUpdateShowDashboardDeadlines: (Boolean) -> Unit = {},
+    onUpdateShowDashboardMilestones: (Boolean) -> Unit = {},
+    onUpdateShowDashboardTodaysTasks: (Boolean) -> Unit,
+    onUpdateShowDashboardTodaysStudy: (Boolean) -> Unit,
+    onUpdateShowDashboardRecentActivity: (Boolean) -> Unit = {},
+    onUpdateHomeLayoutPreset: (HomeLayoutPreset) -> Unit,
+    onUpdateDashboardKpiColumns: (Int) -> Unit,
+    onUpdateDashboardTagline: (String) -> Unit,
+    onMoveNavTab: (String, Int) -> Unit = { _, _ -> },
+    onRenameNavTab: (String, String) -> Unit = { _, _ -> },
+    onResetOrganization: () -> Unit = {},
     onResetAppearance: () -> Unit,
     onUpdateHabitPin: (String) -> Unit,
     onUpdateHabitDiscreteMode: (Boolean) -> Unit,
@@ -114,13 +137,27 @@ fun SettingsScreen(
     onSyncNow: () -> Unit,
     onBuildJsonExport: suspend () -> String,
     onBuildCsvExport: suspend () -> String,
-    onImportJson: (String) -> Unit
+    onImportJson: (String) -> Unit,
+    onSetAiPermission: (String, Boolean) -> Unit = { _, _ -> },
+    onSetAutoBackupEnabled: (Boolean) -> Unit = {},
+    onCreateAutoBackupNow: () -> Unit = {},
+    onRestoreAutoBackup: (String) -> Unit = {},
+    onBuildEncryptedBackup: suspend (String) -> Result<String> = { Result.failure(IllegalStateException("Unavailable")) },
+    onImportEncryptedBackup: (String, String) -> Unit = { _, _ -> },
+    onImportCsv: (String) -> Unit = {},
+    onRunIntegrityCheck: () -> Unit = {},
+    onRepairIntegrityIssues: () -> Unit = {},
+    onRestoreTrashItem: (TrashItem) -> Unit = {},
+    onDeleteTrashItem: (String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var renamingNavTab by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     var nameInput by remember(state.settings.userName) { mutableStateOf(state.settings.userName) }
+    var taglineInput by remember(state.settings.dashboardGreetingTagline) { mutableStateOf(state.settings.dashboardGreetingTagline) }
     var pinInput by remember(state.settings.habitPinCode) { mutableStateOf(state.settings.habitPinCode) }
     var currencyInput by remember(state.settings.defaultCurrency) { mutableStateOf(state.settings.defaultCurrency) }
     var yenRateInput by remember(state.settings.yenToEgpRate) { mutableStateOf(state.settings.yenToEgpRate.toString()) }
@@ -337,6 +374,7 @@ fun SettingsScreen(
                 ) {
                     listOf(
                         StartTab.HOME to strings.navHome,
+                        StartTab.AI to strings.navAi,
                         StartTab.TASKS to strings.navTasks,
                         StartTab.TRACKERS to strings.navTrackers,
                         StartTab.REPORTS to strings.navReports
@@ -349,6 +387,55 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.homeLayoutPresetLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        HomeLayoutPreset.BALANCED to strings.homePresetBalanced,
+                        HomeLayoutPreset.FOCUS_FIRST to strings.homePresetFocus,
+                        HomeLayoutPreset.FINANCE_FIRST to strings.homePresetFinance,
+                        HomeLayoutPreset.COMPACT to strings.homePresetCompact
+                    ).forEach { (preset, label) ->
+                        FilterChip(
+                            selected = state.settings.homeLayoutPreset == preset,
+                            onClick = { onUpdateHomeLayoutPreset(preset) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("settings_home_preset_${preset.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(strings.homeKpiColumnsLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to strings.navPosAuto, 1 to "1", 2 to "2", 3 to "3").forEach { (cols, label) ->
+                        FilterChip(
+                            selected = state.settings.dashboardKpiColumns == cols,
+                            onClick = { onUpdateDashboardKpiColumns(cols) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("settings_kpi_cols_$cols")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = taglineInput,
+                    onValueChange = {
+                        taglineInput = it.take(80)
+                        onUpdateDashboardTagline(taglineInput)
+                    },
+                    label = { Text(strings.homeTaglineLabel) },
+                    placeholder = { Text(strings.homeTaglinePlaceholder) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_home_tagline_input")
+                )
 
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
@@ -365,6 +452,24 @@ fun SettingsScreen(
                     checked = state.settings.showTopBarThemeToggle,
                     onCheckedChange = onUpdateShowTopBarThemeToggle,
                     testTag = "switch_topbar_theme"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashHeroLabel,
+                    checked = state.settings.showDashboardHero,
+                    onCheckedChange = onUpdateShowDashboardHero,
+                    testTag = "switch_dash_hero"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashPinnedLabel,
+                    checked = state.settings.showDashboardPinned,
+                    onCheckedChange = onUpdateShowDashboardPinned,
+                    testTag = "switch_dash_pinned"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashAiBriefLabel,
+                    checked = state.settings.showDashboardAiBrief,
+                    onCheckedChange = onUpdateShowDashboardAiBrief,
+                    testTag = "switch_dash_ai_brief"
                 )
                 SettingsSwitchRow(
                     label = strings.showDashQuickActionsLabel,
@@ -384,6 +489,95 @@ fun SettingsScreen(
                     onCheckedChange = onUpdateShowDashboardCashflowChart,
                     testTag = "switch_dash_cashflow"
                 )
+                SettingsSwitchRow(
+                    label = strings.os.goalsTitle,
+                    checked = state.settings.showDashboardGoals,
+                    onCheckedChange = onUpdateShowDashboardGoals,
+                    testTag = "switch_dash_goals"
+                )
+                SettingsSwitchRow(
+                    label = strings.os.upcomingDeadlinesTitle,
+                    checked = state.settings.showDashboardDeadlines,
+                    onCheckedChange = onUpdateShowDashboardDeadlines,
+                    testTag = "switch_dash_deadlines"
+                )
+                SettingsSwitchRow(
+                    label = strings.os.personalMilestonesTitle,
+                    checked = state.settings.showDashboardMilestones,
+                    onCheckedChange = onUpdateShowDashboardMilestones,
+                    testTag = "switch_dash_milestones"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashTodaysTasksLabel,
+                    checked = state.settings.showDashboardTodaysTasks,
+                    onCheckedChange = onUpdateShowDashboardTodaysTasks,
+                    testTag = "switch_dash_tasks"
+                )
+                SettingsSwitchRow(
+                    label = strings.showDashTodaysStudyLabel,
+                    checked = state.settings.showDashboardTodaysStudy,
+                    onCheckedChange = onUpdateShowDashboardTodaysStudy,
+                    testTag = "switch_dash_study"
+                )
+                SettingsSwitchRow(
+                    label = strings.os.recentActivityTitle,
+                    checked = state.settings.showDashboardRecentActivity,
+                    onCheckedChange = onUpdateShowDashboardRecentActivity,
+                    testTag = "switch_dash_recent_activity"
+                )
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Spacer(Modifier.height(10.dp))
+
+                Text(strings.customizeTabsSection, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                val orderedTabs = state.settings.orderedNavTabs()
+                val customTabNames = state.settings.navTabNames()
+                orderedTabs.forEachIndexed { idx, tabKey ->
+                    val defaultTabLabel = when (tabKey) {
+                        "HOME" -> strings.navHome
+                        "AI" -> strings.navAi
+                        "TASKS" -> strings.navTasks
+                        "TRACKERS" -> strings.navTrackers
+                        "REPORTS" -> strings.navReports
+                        else -> strings.navSettings
+                    }
+                    val displayTabLabel = customTabNames[tabKey] ?: defaultTabLabel
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = displayTabLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 4.dp)
+                        )
+                        MoveUpDownButtons(
+                            canMoveUp = idx > 0,
+                            canMoveDown = idx < orderedTabs.lastIndex,
+                            onMoveUp = { onMoveNavTab(tabKey, -1) },
+                            onMoveDown = { onMoveNavTab(tabKey, 1) }
+                        )
+                        IconButton(
+                            onClick = { renamingNavTab = tabKey to displayTabLabel },
+                            modifier = Modifier.testTag("rename_tab_${tabKey.lowercase()}")
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = strings.renameLabel, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onResetOrganization,
+                    modifier = Modifier.fillMaxWidth().testTag("reset_organization_button")
+                ) {
+                    Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.resetOrderButton)
+                }
 
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
@@ -407,17 +601,15 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    CurrencySelectorField(
                         value = currencyInput,
                         onValueChange = {
-                            currencyInput = it.take(8)
-                            if (currencyInput.isNotBlank()) {
-                                onUpdateDefaultCurrency(currencyInput)
-                            }
+                            currencyInput = it
+                            onUpdateDefaultCurrency(it)
                         },
-                        label = { Text(strings.currencyLabel) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("default_currency_input")
+                        label = strings.currencyLabel,
+                        modifier = Modifier.weight(1f),
+                        testTag = "default_currency_select"
                     )
                     OutlinedTextField(
                         value = yenRateInput,
@@ -700,6 +892,44 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // 5. AI Module Privacy Controls
+        item {
+            AiPrivacySettingsSection(
+                state = state,
+                onSetAiPermission = onSetAiPermission
+            )
+        }
+
+        // 6. Data Management, Auto Backups, Encrypted Backups, CSV Import, Integrity & Trash
+        item {
+            DataManagementAndTrashSection(
+                state = state,
+                onSetAutoBackupEnabled = onSetAutoBackupEnabled,
+                onCreateAutoBackupNow = onCreateAutoBackupNow,
+                onRestoreAutoBackup = onRestoreAutoBackup,
+                onBuildEncryptedBackup = onBuildEncryptedBackup,
+                onImportEncryptedBackup = onImportEncryptedBackup,
+                onImportCsv = onImportCsv,
+                onRunIntegrityCheck = onRunIntegrityCheck,
+                onRepairIntegrityIssues = onRepairIntegrityIssues,
+                onRestoreTrashItem = onRestoreTrashItem,
+                onDeleteTrashItem = onDeleteTrashItem,
+                onEmptyTrash = onEmptyTrash
+            )
+        }
+    }
+
+    renamingNavTab?.let { (tabKey, currentLabel) ->
+        RenameItemDialog(
+            title = strings.renameLabel,
+            initialValue = currentLabel,
+            onDismiss = { renamingNavTab = null },
+            onConfirm = { newName ->
+                onRenameNavTab(tabKey, newName)
+                renamingNavTab = null
+            }
+        )
     }
 }
 

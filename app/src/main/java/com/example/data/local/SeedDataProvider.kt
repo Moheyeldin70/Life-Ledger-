@@ -14,7 +14,25 @@ import java.util.UUID
 data class CustomColumnSpec(
     val key: String,
     val label: String,
-    val type: String = "TEXT" // TEXT, NUMBER, DATE, CHECK, SELECT
+    val type: String = "TEXT", // TEXT, NUMBER, DATE, TIME, CHECK, DROPDOWN, MULTI_SELECT, ATTACHMENT, RELATION, FORMULA
+    val optionsJson: String = "[]",
+    val formula: String = "",
+    val relationTableId: String = ""
+)
+
+data class AttachmentValue(
+    val label: String,
+    val uri: String
+)
+
+data class SavedTrackerTemplate(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val description: String = "",
+    val viewMode: String = "TABLE",
+    val accentColorHex: Long = 0xFFF97316L,
+    val columns: List<CustomColumnSpec> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 data class TrackerTemplateSpec(
@@ -60,6 +78,9 @@ object SeedDataProvider {
                 put("key", col.key)
                 put("label", col.label)
                 put("type", col.type)
+                if (col.optionsJson != "[]" && col.optionsJson.isNotBlank()) put("optionsJson", col.optionsJson)
+                if (col.formula.isNotBlank()) put("formula", col.formula)
+                if (col.relationTableId.isNotBlank()) put("relationTableId", col.relationTableId)
             })
         }
         return arr.toString()
@@ -74,10 +95,93 @@ object SeedDataProvider {
                     val key = o.optString("key").ifBlank { "col_$i" }
                     val label = o.optString("label").ifBlank { key }
                     val type = o.optString("type", "TEXT")
-                    add(CustomColumnSpec(key, label, type))
+                    val optionsJson = o.optString("optionsJson", "[]").ifBlank { "[]" }
+                    val formula = o.optString("formula", "")
+                    val relationTableId = o.optString("relationTableId", "")
+                    add(CustomColumnSpec(key, label, type, optionsJson, formula, relationTableId))
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    fun parseStringListJson(json: String): List<String> {
+        return runCatching {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotBlank() && !contains(v)) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodeStringListJson(items: List<String>): String {
+        val arr = JSONArray()
+        items.map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    fun encodeAttachmentValue(value: AttachmentValue): String {
+        return JSONObject().apply {
+            put("label", value.label)
+            put("uri", value.uri)
+        }.toString()
+    }
+
+    fun parseAttachmentValue(raw: String): AttachmentValue? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        if (trimmed.startsWith("{")) {
+            return runCatching {
+                val obj = JSONObject(trimmed)
+                val uri = obj.optString("uri", "")
+                val label = obj.optString("label", uri.substringAfterLast('/'))
+                if (uri.isBlank()) null else AttachmentValue(label.ifBlank { "Attachment" }, uri)
+            }.getOrNull()
+        }
+        return AttachmentValue(trimmed.substringAfterLast('/').ifBlank { "Attachment" }, trimmed)
+    }
+
+    fun parseSavedTemplates(json: String): List<SavedTrackerTemplate> {
+        if (json.isBlank() || json == "[]") return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").ifBlank { UUID.randomUUID().toString() }
+                    val title = o.optString("title").ifBlank { continue }
+                    add(
+                        SavedTrackerTemplate(
+                            id = id,
+                            title = title,
+                            description = o.optString("description", ""),
+                            viewMode = o.optString("viewMode", "TABLE"),
+                            accentColorHex = o.optLong("accentColorHex", 0xFFF97316L),
+                            columns = parseColumnsJson(o.optString("columnsJson", "[]")),
+                            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodeSavedTemplates(templates: List<SavedTrackerTemplate>): String {
+        val arr = JSONArray()
+        templates.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("title", t.title)
+                put("description", t.description)
+                put("viewMode", t.viewMode)
+                put("accentColorHex", t.accentColorHex)
+                put("columnsJson", encodeColumnsJson(t.columns))
+                put("createdAt", t.createdAt)
+            })
+        }
+        return arr.toString()
     }
 
     fun encodeCellsJson(cells: Map<String, String>): String {

@@ -10,12 +10,16 @@ import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
 import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
+import com.example.data.model.TrashItem
 import com.example.data.model.TutoringSession
 import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
@@ -30,6 +34,7 @@ import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.RemoteSnapshot
 import com.example.data.sync.BackupAndSyncManager
 import com.example.data.sync.MergeStats
+import com.example.data.sync.TrashCodec
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -67,6 +72,10 @@ class LifeLedgerRepository(
     val generatedReports = dao.observeGeneratedReports()
     val customTrackerTables = dao.observeCustomTrackerTables()
     val customTrackerRows = dao.observeCustomTrackerRows()
+    val goals = dao.observeGoals()
+    val goalMilestones = dao.observeGoalMilestones()
+    val goalProgressLogs = dao.observeGoalProgressLogs()
+    val trashItems = dao.observeTrashItems()
 
     private val isCloudActive: Boolean get() = currentUserId.isNotBlank()
 
@@ -84,6 +93,10 @@ class LifeLedgerRepository(
         dao.clearGeneratedReports()
         dao.clearCustomTrackerTables()
         dao.clearCustomTrackerRows()
+        dao.clearGoals()
+        dao.clearGoalMilestones()
+        dao.clearGoalProgressLogs()
+        dao.clearTrashItems()
     }
 
     suspend fun prepareSessionForUser(email: String, displayName: String) {
@@ -368,6 +381,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteTodo(id: String): Result<Unit> {
+        dao.getAllTodosOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapTodo(it)) }
         dao.deleteTodo(id)
         return if (isCloudActive) firestoreRepo.deleteTodo(currentUserId, id) else Result.success(Unit)
     }
@@ -379,6 +393,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deletePlannerBlock(id: String): Result<Unit> {
+        dao.getAllPlannerBlocksOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapPlanner(it)) }
         dao.deletePlannerBlock(id)
         return if (isCloudActive) firestoreRepo.deletePlannerBlock(currentUserId, id) else Result.success(Unit)
     }
@@ -390,6 +405,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteJapanExpense(id: String): Result<Unit> {
+        dao.getAllJapanExpensesOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapJapan(it)) }
         dao.deleteJapanExpense(id)
         return if (isCloudActive) firestoreRepo.deleteJapanExpense(currentUserId, id) else Result.success(Unit)
     }
@@ -401,6 +417,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteCashflowEntry(id: String): Result<Unit> {
+        dao.getAllCashflowOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapCashflow(it)) }
         dao.deleteCashflowEntry(id)
         return if (isCloudActive) firestoreRepo.deleteCashflowEntry(currentUserId, id) else Result.success(Unit)
     }
@@ -412,6 +429,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteBudgetRule(id: String): Result<Unit> {
+        dao.getAllBudgetRulesOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapBudgetRule(it)) }
         dao.deleteBudgetRule(id)
         return if (isCloudActive) firestoreRepo.deleteBudgetRule(currentUserId, id) else Result.success(Unit)
     }
@@ -423,6 +441,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteFitnessRecord(id: String): Result<Unit> {
+        dao.getAllFitnessRecordsOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapFitness(it)) }
         dao.deleteFitnessRecord(id)
         return if (isCloudActive) firestoreRepo.deleteFitnessRecord(currentUserId, id) else Result.success(Unit)
     }
@@ -434,6 +453,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteTutoringSession(id: String): Result<Unit> {
+        dao.getAllTutoringSessionsOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapTutoring(it)) }
         dao.deleteTutoringSession(id)
         return if (isCloudActive) firestoreRepo.deleteTutoringSession(currentUserId, id) else Result.success(Unit)
     }
@@ -445,6 +465,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteRevisionBlock(id: String): Result<Unit> {
+        dao.getAllRevisionBlocksOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapRevision(it)) }
         dao.deleteRevisionBlock(id)
         return if (isCloudActive) firestoreRepo.deleteRevisionBlock(currentUserId, id) else Result.success(Unit)
     }
@@ -456,6 +477,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteHabitLog(date: String): Result<Unit> {
+        dao.getAllHabitLogsOnce().firstOrNull { it.date == date }?.let { dao.upsertTrashItem(TrashCodec.wrapHabit(it)) }
         dao.deleteHabitLog(date)
         return if (isCloudActive) firestoreRepo.deleteHabitLog(currentUserId, date) else Result.success(Unit)
     }
@@ -467,6 +489,7 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteMediaItem(id: String): Result<Unit> {
+        dao.getAllMediaItemsOnce().firstOrNull { it.id == id }?.let { dao.upsertTrashItem(TrashCodec.wrapMedia(it)) }
         dao.deleteMediaItem(id)
         return if (isCloudActive) firestoreRepo.deleteMediaItem(currentUserId, id) else Result.success(Unit)
     }
@@ -478,7 +501,11 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteCustomTrackerTableAndRows(tableId: String): Result<Unit> {
+        val table = dao.getAllCustomTrackerTablesOnce().firstOrNull { it.id == tableId }
         val rows = dao.getCustomTrackerRowsForTableOnce(tableId)
+        if (table != null) {
+            dao.upsertTrashItem(TrashCodec.wrapCustomTable(table, rows))
+        }
         dao.deleteRowsForTable(tableId)
         dao.deleteCustomTrackerTable(tableId)
         if (isCloudActive) {
@@ -495,9 +522,47 @@ class LifeLedgerRepository(
     }
 
     suspend fun deleteCustomTrackerRow(id: String): Result<Unit> {
+        dao.getAllCustomTrackerRowsOnce().firstOrNull { it.id == id }?.let {
+            dao.upsertTrashItem(TrashCodec.wrapCustomRow(it))
+        }
         dao.deleteCustomTrackerRow(id)
         return if (isCloudActive) firestoreRepo.deleteCustomTrackerRow(currentUserId, id) else Result.success(Unit)
     }
+
+    // --- Goals, Milestones & Trash ---
+    suspend fun upsertGoal(goal: Goal) {
+        dao.upsertGoal(goal.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteGoal(goalId: String) {
+        val goal = dao.getAllGoalsOnce().firstOrNull { it.id == goalId }
+        val ms = dao.getAllGoalMilestonesOnce().filter { it.goalId == goalId }
+        val logs = dao.getAllGoalProgressLogsOnce().filter { it.goalId == goalId }
+        if (goal != null) {
+            dao.upsertTrashItem(TrashCodec.wrapGoal(goal, ms, logs))
+        }
+        dao.deleteMilestonesForGoal(goalId)
+        dao.deleteProgressLogsForGoal(goalId)
+        dao.deleteGoal(goalId)
+    }
+
+    suspend fun upsertGoalMilestone(milestone: GoalMilestone) {
+        dao.upsertGoalMilestone(milestone.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteGoalMilestone(id: String) {
+        dao.deleteGoalMilestone(id)
+    }
+
+    suspend fun upsertGoalProgressLog(log: GoalProgressLog) {
+        dao.upsertGoalProgressLog(log.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun restoreTrashItem(trash: TrashItem): Boolean = TrashCodec.restoreTrashItem(trash, dao)
+
+    suspend fun permanentlyDeleteTrashItem(id: String) = dao.deleteTrashItem(id)
+
+    suspend fun emptyTrash() = dao.clearTrashItems()
 
     suspend fun upsertReport(item: GeneratedReport) = dao.upsertReport(item)
     suspend fun deleteReport(id: String) = dao.deleteReport(id)

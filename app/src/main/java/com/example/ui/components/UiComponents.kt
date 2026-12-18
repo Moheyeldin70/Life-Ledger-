@@ -23,11 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,12 +41,18 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +80,8 @@ enum class TrackerViewMode(val key: String) {
     CARDS("CARDS"),
     TABLE("TABLE"),
     GRID("GRID"),
+    KANBAN("KANBAN"),
+    CALENDAR("CALENDAR"),
     SCHEDULE("SCHEDULE"),
     CHART("CHART");
 
@@ -96,6 +110,8 @@ fun TrackerViewSwitcher(
                 TrackerViewMode.CARDS -> strings.viewCards to Icons.Filled.ViewAgenda
                 TrackerViewMode.TABLE -> strings.viewTable to Icons.Filled.TableChart
                 TrackerViewMode.GRID -> strings.viewGrid to Icons.Filled.GridView
+                TrackerViewMode.KANBAN -> strings.os.viewKanban to Icons.Filled.ViewKanban
+                TrackerViewMode.CALENDAR -> strings.os.viewCalendar to Icons.Filled.EventNote
                 TrackerViewMode.SCHEDULE -> strings.viewSchedule to Icons.Filled.CalendarMonth
                 TrackerViewMode.CHART -> strings.viewChart to Icons.Filled.BarChart
             }
@@ -443,3 +459,110 @@ fun TrendSparkChart(
         }
     }
 }
+
+@Composable
+fun PinToggleIconButton(
+    isPinned: Boolean,
+    onClick: (() -> Unit)? = null,
+    onToggle: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    tint: Color? = null
+) {
+    val strings = LocalAppStrings.current
+    val action = onClick ?: onToggle ?: {}
+    val appliedModifier = if (!testTag.isNullOrBlank()) modifier.testTag(testTag) else modifier
+    IconButton(
+        onClick = action,
+        modifier = appliedModifier
+    ) {
+        Icon(
+            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+            contentDescription = if (isPinned) strings.unpinLabel else strings.pinLabel,
+            tint = tint ?: if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
+fun MoveUpDownButtons(
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp
+        ) {
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowUp,
+                contentDescription = strings.moveUpLabel,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown
+        ) {
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = strings.moveDownLabel,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun RenameItemDialog(
+    title: String,
+    initialValue: String,
+    fieldLabel: String = "",
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var text by remember(initialValue) { mutableStateOf(initialValue) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(fieldLabel.ifBlank { strings.renameLabel }) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rename_item_input")
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (text.trim().isNotBlank()) {
+                        onConfirm(text.trim())
+                    }
+                },
+                enabled = text.trim().isNotBlank(),
+                modifier = Modifier.testTag("rename_item_confirm")
+            ) {
+                Text(strings.saveButton)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancelButton)
+            }
+        }
+    )
+}
+

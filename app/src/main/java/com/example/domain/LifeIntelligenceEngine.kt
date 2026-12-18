@@ -1,0 +1,747 @@
+package com.example.domain
+
+import com.example.data.model.BudgetRule
+import com.example.data.model.CashflowEntry
+import com.example.data.model.CustomTrackerRow
+import com.example.data.model.CustomTrackerTable
+import com.example.data.model.FitnessRecord
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
+import com.example.data.model.HabitLog
+import com.example.data.model.JapanExpense
+import com.example.data.model.MediaItem
+import com.example.data.model.PlannerBlock
+import com.example.data.model.RevisionBlock
+import com.example.data.model.TodoItem
+import com.example.data.model.TutoringSession
+import com.example.data.prefs.UserSettings
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+enum class RangePreset { SEVEN_DAYS, THIRTY_DAYS, NINETY_DAYS, ALL_TIME, CUSTOM }
+
+data class AnalyticsRangeFilter(
+    val preset: RangePreset = RangePreset.THIRTY_DAYS,
+    val customStartIso: String = "",
+    val customEndIso: String = ""
+)
+
+data class WeekBucketStat(
+    val weekLabel: String,
+    val completedTasks: Int,
+    val completedRevisions: Int,
+    val expenseTotal: Double
+)
+
+data class CategorySpendStat(
+    val category: String,
+    val amount: Double,
+    val sharePercent: Double
+)
+
+data class DeadlineAlert(
+    val id: String,
+    val title: String,
+    val kind: String, // TODO, GOAL, REVISION
+    val date: String,
+    val isOverdue: Boolean,
+    val daysRemaining: Int
+)
+
+data class TimelineEvent(
+    val id: String,
+    val date: String,
+    val time: String,
+    val moduleKey: String, // TASKS, FINANCE, FITNESS, STUDY, HABITS, GOALS, MEDIA, CUSTOM
+    val title: String,
+    val subtitle: String,
+    val badge: String = "",
+    val accentHex: Long = 0xFFF97316L,
+    val targetTab: String = "HOME",
+    val trackerRoute: String = "",
+    val targetId: String = ""
+)
+
+data class PersonalMilestone(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val date: String,
+    val kind: String // EARNED, GOAL_MILESTONE
+)
+
+data class DashboardIntelligenceSnapshot(
+    val startDateIso: String,
+    val endDateIso: String,
+    val totalIncome: Double,
+    val totalExpense: Double,
+    val netCashflow: Double,
+    val japanConvertedTotal: Double,
+    val thisMonthIncome: Double,
+    val prevMonthIncome: Double,
+    val thisMonthExpense: Double,
+    val prevMonthExpense: Double,
+    val expenseMoMChangePct: Double?,
+    val incomeMoMChangePct: Double?,
+    val topSpendingCategories: List<CategorySpendStat>,
+    val totalTasksInRange: Int,
+    val completedTasksInRange: Int,
+    val taskCompletionRatePct: Double,
+    val mostProductiveWeekLabel: String,
+    val mostProductiveWeekCount: Int,
+    val weeklyTrend: List<WeekBucketStat>,
+    val thisMonthCompletedTasks: Int,
+    val prevMonthCompletedTasks: Int,
+    val revisionHoursCompleted: Double,
+    val revisionCompletionRatePct: Double,
+    val studyActiveDays: Int,
+    val completedTutoringCount: Int,
+    val tutoringEarnings: Double,
+    val latestWeightKg: Double?,
+    val latestBmi: Double?,
+    val weightDeltaKg: Double?,
+    val bodyFatDeltaPct: Double?,
+    val fitnessLogsCount: Int,
+    val activeGoalsCount: Int,
+    val completedGoalsCount: Int,
+    val averageGoalProgressPct: Double,
+    val fallingBehindGoals: List<Goal>,
+    val upcomingDeadlines: List<DeadlineAlert>,
+    val personalMilestones: List<PersonalMilestone>,
+    val recentActivities: List<TimelineEvent>
+)
+
+/**
+ * Real, deterministic cross-module analytics engine.
+ * Never fabricates statistics; every metric strictly reflects stored records.
+ */
+object LifeIntelligenceEngine {
+
+    private val isoFormat: SimpleDateFormat
+        get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    fun resolveDateWindow(
+        filter: AnalyticsRangeFilter,
+        todayIso: String
+    ): Pair<String, String> {
+        val today = parseIso(todayIso) ?: Date()
+        val endStr = when (filter.preset) {
+            RangePreset.CUSTOM -> filter.customEndIso.takeIf { it.isValidDate() } ?: formatDate(today)
+            else -> formatDate(today)
+        }
+        val startStr = when (filter.preset) {
+            RangePreset.SEVEN_DAYS -> shiftIso(endStr, -6)
+            RangePreset.THIRTY_DAYS -> shiftIso(endStr, -29)
+            RangePreset.NINETY_DAYS -> shiftIso(endStr, -89)
+            RangePreset.ALL_TIME -> "1970-01-01"
+            RangePreset.CUSTOM -> filter.customStartIso.takeIf { it.isValidDate() } ?: shiftIso(endStr, -29)
+        }
+        return if (startStr <= endStr) startStr to endStr else endStr to startStr
+    }
+
+    fun buildSnapshot(
+        todos: List<TodoItem>,
+        plannerBlocks: List<PlannerBlock>,
+        cashflow: List<CashflowEntry>,
+        japanExpenses: List<JapanExpense>,
+        fitnessRecords: List<FitnessRecord>,
+        tutoringSessions: List<TutoringSession>,
+        revisionBlocks: List<RevisionBlock>,
+        habitLogs: List<HabitLog>,
+        mediaItems: List<MediaItem>,
+        goals: List<Goal>,
+        goalMilestones: List<GoalMilestone>,
+        goalProgressLogs: List<GoalProgressLog>,
+        customTables: List<CustomTrackerTable>,
+        customRows: List<CustomTrackerRow>,
+        settings: UserSettings,
+        currentStreak: Int,
+        bestStreak: Int,
+        filter: AnalyticsRangeFilter,
+        todayIso: String
+    ): DashboardIntelligenceSnapshot {
+        val (startIso, endIso) = resolveDateWindow(filter, todayIso)
+        fun inRange(date: String): Boolean {
+            if (filter.preset == RangePreset.ALL_TIME) return true
+            if (!date.isValidDate()) return false
+            return date in startIso..endIso
+        }
+
+        val rangeCashflow = cashflow.filter { inRange(it.date) }
+        val totalIncome = rangeCashflow.filter { it.type == "INCOME" }.sumOf { it.amount }
+        val totalExpense = rangeCashflow.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+        val netCashflow = totalIncome - totalExpense
+        val japanConvertedTotal = japanExpenses.sumOf { it.totalEgp }
+
+        val topSpendingCategories = rangeCashflow
+            .filter { it.type == "EXPENSE" }
+            .groupBy { it.category.ifBlank { "General" } }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+            .entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { (cat, amt) ->
+                CategorySpendStat(
+                    category = cat,
+                    amount = amt,
+                    sharePercent = if (totalExpense > 0.0) (amt / totalExpense) * 100.0 else 0.0
+                )
+            }
+
+        // Monthly comparison: current calendar month vs previous calendar month
+        val thisMonthPrefix = todayIso.take(7) // yyyy-MM
+        val prevMonthPrefix = previousMonthPrefix(todayIso)
+        val thisMonthCash = cashflow.filter { it.date.startsWith(thisMonthPrefix) }
+        val prevMonthCash = cashflow.filter { it.date.startsWith(prevMonthPrefix) }
+        val thisMonthIncome = thisMonthCash.filter { it.type == "INCOME" }.sumOf { it.amount }
+        val prevMonthIncome = prevMonthCash.filter { it.type == "INCOME" }.sumOf { it.amount }
+        val thisMonthExpense = thisMonthCash.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+        val prevMonthExpense = prevMonthCash.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+
+        val expenseMoM = pctChange(prevMonthExpense, thisMonthExpense)
+        val incomeMoM = pctChange(prevMonthIncome, thisMonthIncome)
+
+        // Productivity metrics
+        val rangeTodos = todos.filter {
+            val d = todoEffectiveDate(it)
+            if (d.isBlank()) filter.preset == RangePreset.ALL_TIME else inRange(d)
+        }
+        val completedTodosInRange = rangeTodos.count { it.isCompleted }
+        val taskRate = if (rangeTodos.isEmpty()) 0.0 else (completedTodosInRange * 100.0) / rangeTodos.size
+
+        // Productive week analysis across all completed todos + completed revisions
+        val weekBuckets = linkedMapOf<String, MutableList<Int>>() // [tasksDone, revDone]
+        val weekSpend = linkedMapOf<String, Double>()
+        todos.filter { it.isCompleted }.forEach { t ->
+            val d = todoEffectiveDate(t)
+            if (d.isValidDate()) {
+                val wk = isoWeekLabel(d)
+                val arr = weekBuckets.getOrPut(wk) { mutableListOf(0, 0) }
+                arr[0] = arr[0] + 1
+            }
+        }
+        revisionBlocks.filter { it.isCompleted && it.date.isValidDate() }.forEach { r ->
+            val wk = isoWeekLabel(r.date)
+            val arr = weekBuckets.getOrPut(wk) { mutableListOf(0, 0) }
+            arr[1] = arr[1] + 1
+        }
+        cashflow.filter { it.type == "EXPENSE" && it.date.isValidDate() }.forEach { c ->
+            val wk = isoWeekLabel(c.date)
+            weekSpend[wk] = (weekSpend[wk] ?: 0.0) + c.amount
+        }
+
+        val sortedWeeks = (weekBuckets.keys + weekSpend.keys).distinct().sorted()
+        val weeklyTrend = sortedWeeks.takeLast(8).map { wk ->
+            val pair = weekBuckets[wk]
+            WeekBucketStat(
+                weekLabel = wk,
+                completedTasks = pair?.getOrNull(0) ?: 0,
+                completedRevisions = pair?.getOrNull(1) ?: 0,
+                expenseTotal = weekSpend[wk] ?: 0.0
+            )
+        }
+        val bestWeekEntry = weekBuckets.maxByOrNull { (_, v) -> v[0] + v[1] }
+        val bestWeekLabel = bestWeekEntry?.key ?: "—"
+        val bestWeekCount = bestWeekEntry?.value?.let { it[0] + it[1] } ?: 0
+
+        val thisMonthCompletedTasks = todos.count { it.isCompleted && todoEffectiveDate(it).startsWith(thisMonthPrefix) }
+        val prevMonthCompletedTasks = todos.count { it.isCompleted && todoEffectiveDate(it).startsWith(prevMonthPrefix) }
+
+        // Study & tutoring
+        val rangeRev = revisionBlocks.filter { inRange(it.date) }
+        val revDone = rangeRev.filter { it.isCompleted }
+        val revHoursDone = revDone.sumOf { it.durationMinutes } / 60.0
+        val revRate = if (rangeRev.isEmpty()) 0.0 else (revDone.size * 100.0) / rangeRev.size
+        val studyActiveDays = revDone.map { it.date }.distinct().size
+        val completedTutoring = tutoringSessions.filter { !it.isFreeBlock && it.status == "COMPLETED" }
+        val tutoringEarnings = completedTutoring.sumOf { it.feeAmount }
+
+        // Fitness metrics
+        val sortedFitness = fitnessRecords.sortedBy { it.date }
+        val rangeFitness = sortedFitness.filter { inRange(it.date) }
+        val latestFit = sortedFitness.lastOrNull()
+        val baselineFit = if (rangeFitness.size >= 2) rangeFitness.firstOrNull() else sortedFitness.firstOrNull()
+        val weightDelta = if (latestFit != null && baselineFit != null && latestFit.id != baselineFit.id) {
+            latestFit.weightKg - baselineFit.weightKg
+        } else null
+        val fatDelta = if (latestFit != null && baselineFit != null && latestFit.id != baselineFit.id &&
+            latestFit.bodyFatPercent > 0.0 && baselineFit.bodyFatPercent > 0.0
+        ) {
+            latestFit.bodyFatPercent - baselineFit.bodyFatPercent
+        } else null
+
+        // Goals & falling behind detection
+        val activeGoals = goals.filter { !it.isCompleted }
+        val completedGoals = goals.filter { it.isCompleted }
+        val avgGoalPct = if (goals.isEmpty()) 0.0 else goals.map { it.progressRatio * 100.0 }.average()
+        val fallingBehindGoals = activeGoals.filter { goal ->
+            val deadline = goal.deadline
+            if (!deadline.isValidDate()) false
+            else {
+                val daysLeft = daysBetween(todayIso, deadline)
+                daysLeft <= 0 || (daysLeft <= 7 && goal.progressRatio < 0.7f) || (daysLeft <= 14 && goal.progressRatio < 0.4f)
+            }
+        }
+
+        // Upcoming deadlines (overdue or next 14 days)
+        val deadlineHorizon = shiftIso(todayIso, 14)
+        val alerts = mutableListOf<DeadlineAlert>()
+        todos.filter { !it.isCompleted && it.dueDate.isValidDate() && it.dueDate <= deadlineHorizon }
+            .forEach { t ->
+                val dLeft = daysBetween(todayIso, t.dueDate)
+                alerts.add(
+                    DeadlineAlert(
+                        id = t.id,
+                        title = t.title,
+                        kind = "TODO",
+                        date = t.dueDate,
+                        isOverdue = dLeft < 0,
+                        daysRemaining = dLeft
+                    )
+                )
+            }
+        goals.filter { !it.isCompleted && it.deadline.isValidDate() && it.deadline <= deadlineHorizon }
+            .forEach { g ->
+                val dLeft = daysBetween(todayIso, g.deadline)
+                alerts.add(
+                    DeadlineAlert(
+                        id = g.id,
+                        title = g.title,
+                        kind = "GOAL",
+                        date = g.deadline,
+                        isOverdue = dLeft < 0,
+                        daysRemaining = dLeft
+                    )
+                )
+            }
+        revisionBlocks.filter { !it.isCompleted && it.date.isValidDate() && it.date <= deadlineHorizon }
+            .forEach { r ->
+                val dLeft = daysBetween(todayIso, r.date)
+                alerts.add(
+                    DeadlineAlert(
+                        id = r.id,
+                        title = "${r.subject}: ${r.topic}".trim(':', ' '),
+                        kind = "REVISION",
+                        date = r.date,
+                        isOverdue = dLeft < 0,
+                        daysRemaining = dLeft
+                    )
+                )
+            }
+        val upcomingDeadlines = alerts.sortedBy { it.date }.take(12)
+
+        // Personal Milestones (real achievements + completed GoalMilestones)
+        val milestones = mutableListOf<PersonalMilestone>()
+        val goalTitles = goals.associateBy { it.id }
+        goalMilestones.filter { it.isCompleted }.sortedByDescending { it.completedAt ?: it.updatedAt }
+            .forEach { gm ->
+                val parent = goalTitles[gm.goalId]
+                milestones.add(
+                    PersonalMilestone(
+                        id = gm.id,
+                        title = gm.title,
+                        subtitle = parent?.title ?: "Goal",
+                        date = gm.completedAt?.let { formatDate(Date(it)) } ?: todayIso,
+                        kind = "GOAL_MILESTONE"
+                    )
+                )
+            }
+        if (bestStreak >= 7) {
+            milestones.add(PersonalMilestone("streak_7", "7+ Day Clean Streak", "Best: $bestStreak days", todayIso, "EARNED"))
+        }
+        if (bestStreak >= 30) {
+            milestones.add(PersonalMilestone("streak_30", "30+ Day Discipline Milestone", "Best: $bestStreak days", todayIso, "EARNED"))
+        }
+        if (todos.count { it.isCompleted } >= 10) {
+            milestones.add(PersonalMilestone("tasks_10", "10+ Tasks Completed", "Total: ${todos.count { it.isCompleted }}", todayIso, "EARNED"))
+        }
+        if (completedGoals.isNotEmpty()) {
+            milestones.add(PersonalMilestone("goal_done", "${completedGoals.size} Goal(s) Achieved", completedGoals.first().title, todayIso, "EARNED"))
+        }
+        if (mediaItems.count { it.status == "COMPLETED" } >= 5) {
+            milestones.add(PersonalMilestone("media_5", "5+ Media Completed", "Archive: ${mediaItems.count { it.status == "COMPLETED" }}", todayIso, "EARNED"))
+        }
+
+        val timeline = buildUniversalTimeline(
+            todos = todos,
+            plannerBlocks = plannerBlocks,
+            cashflow = cashflow,
+            japanExpenses = japanExpenses,
+            fitnessRecords = fitnessRecords,
+            revisionBlocks = revisionBlocks,
+            habitLogs = habitLogs,
+            mediaItems = mediaItems,
+            goals = goals,
+            goalMilestones = goalMilestones,
+            goalProgressLogs = goalProgressLogs,
+            customTables = customTables,
+            customRows = customRows,
+            defaultCurrency = settings.defaultCurrency,
+            habitDiscreteMode = settings.habitDiscreteMode
+        )
+
+        return DashboardIntelligenceSnapshot(
+            startDateIso = startIso,
+            endDateIso = endIso,
+            totalIncome = totalIncome,
+            totalExpense = totalExpense,
+            netCashflow = netCashflow,
+            japanConvertedTotal = japanConvertedTotal,
+            thisMonthIncome = thisMonthIncome,
+            prevMonthIncome = prevMonthIncome,
+            thisMonthExpense = thisMonthExpense,
+            prevMonthExpense = prevMonthExpense,
+            expenseMoMChangePct = expenseMoM,
+            incomeMoMChangePct = incomeMoM,
+            topSpendingCategories = topSpendingCategories,
+            totalTasksInRange = rangeTodos.size,
+            completedTasksInRange = completedTodosInRange,
+            taskCompletionRatePct = taskRate,
+            mostProductiveWeekLabel = bestWeekLabel,
+            mostProductiveWeekCount = bestWeekCount,
+            weeklyTrend = weeklyTrend,
+            thisMonthCompletedTasks = thisMonthCompletedTasks,
+            prevMonthCompletedTasks = prevMonthCompletedTasks,
+            revisionHoursCompleted = revHoursDone,
+            revisionCompletionRatePct = revRate,
+            studyActiveDays = studyActiveDays,
+            completedTutoringCount = completedTutoring.size,
+            tutoringEarnings = tutoringEarnings,
+            latestWeightKg = latestFit?.weightKg,
+            latestBmi = latestFit?.bmi?.takeIf { it > 0.0 },
+            weightDeltaKg = weightDelta,
+            bodyFatDeltaPct = fatDelta,
+            fitnessLogsCount = rangeFitness.size,
+            activeGoalsCount = activeGoals.size,
+            completedGoalsCount = completedGoals.size,
+            averageGoalProgressPct = avgGoalPct,
+            fallingBehindGoals = fallingBehindGoals,
+            upcomingDeadlines = upcomingDeadlines,
+            personalMilestones = milestones,
+            recentActivities = timeline.take(15)
+        )
+    }
+
+    fun buildUniversalTimeline(
+        todos: List<TodoItem>,
+        plannerBlocks: List<PlannerBlock>,
+        cashflow: List<CashflowEntry>,
+        japanExpenses: List<JapanExpense>,
+        fitnessRecords: List<FitnessRecord>,
+        revisionBlocks: List<RevisionBlock>,
+        habitLogs: List<HabitLog>,
+        mediaItems: List<MediaItem>,
+        goals: List<Goal>,
+        goalMilestones: List<GoalMilestone>,
+        goalProgressLogs: List<GoalProgressLog>,
+        customTables: List<CustomTrackerTable>,
+        customRows: List<CustomTrackerRow>,
+        defaultCurrency: String = "EGP",
+        habitDiscreteMode: Boolean = false
+    ): List<TimelineEvent> {
+        val events = mutableListOf<TimelineEvent>()
+
+        todos.forEach { t ->
+            val d = todoEffectiveDate(t).takeIf { it.isValidDate() } ?: formatDate(Date(t.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "todo_${t.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "TASKS",
+                    title = t.title,
+                    subtitle = "${t.category} · ${t.priority}",
+                    badge = if (t.isCompleted) "DONE" else "OPEN",
+                    accentHex = 0xFF0284C7L,
+                    targetTab = "TASKS",
+                    targetId = t.id
+                )
+            )
+        }
+
+        plannerBlocks.forEach { p ->
+            if (p.date.isValidDate()) {
+                events.add(
+                    TimelineEvent(
+                        id = "plan_${p.id}",
+                        date = p.date,
+                        time = p.startTime,
+                        moduleKey = "TASKS",
+                        title = p.title,
+                        subtitle = "${p.startTime}-${p.endTime} · ${p.subjectOrTag}",
+                        badge = p.viewType,
+                        accentHex = 0xFF6366F1L,
+                        targetTab = "TASKS",
+                        targetId = p.id
+                    )
+                )
+            }
+        }
+
+        cashflow.forEach { c ->
+            if (c.date.isValidDate()) {
+                val cur = c.currency.ifBlank { defaultCurrency }
+                events.add(
+                    TimelineEvent(
+                        id = "cash_${c.id}",
+                        date = c.date,
+                        time = "",
+                        moduleKey = "FINANCE",
+                        title = c.partyOrItem,
+                        subtitle = "${c.category} · ${String.format(Locale.US, "%.2f", c.amount)} $cur",
+                        badge = c.type,
+                        accentHex = if (c.type == "INCOME") 0xFF059669L else 0xFFF97316L,
+                        targetTab = "TRACKERS",
+                        trackerRoute = "BUDGET",
+                        targetId = c.id
+                    )
+                )
+            }
+        }
+
+        japanExpenses.forEach { j ->
+            val d = j.dayLabel.takeIf { it.isValidDate() } ?: formatDate(Date(j.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "jp_${j.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "FINANCE",
+                    title = j.productName.ifBlank { j.storeName },
+                    subtitle = "${j.storeName} · ${j.quantity}x ${j.unitPriceYen} ${j.primaryCurrency}",
+                    badge = j.locationScope,
+                    accentHex = 0xFFD97706L,
+                    targetTab = "TRACKERS",
+                    trackerRoute = "JAPAN",
+                    targetId = j.id
+                )
+            )
+        }
+
+        fitnessRecords.forEach { f ->
+            if (f.date.isValidDate()) {
+                val bmiText = if (f.bmi > 0.0) " · BMI ${String.format(Locale.US, "%.1f", f.bmi)}" else ""
+                events.add(
+                    TimelineEvent(
+                        id = "fit_${f.id}",
+                        date = f.date,
+                        time = "",
+                        moduleKey = "FITNESS",
+                        title = "${String.format(Locale.US, "%.1f", f.weightKg)} kg$bmiText",
+                        subtitle = if (f.bodyFatPercent > 0.0) "Fat ${f.bodyFatPercent}%" else f.notes,
+                        badge = "BODY",
+                        accentHex = 0xFF0D9488L,
+                        targetTab = "TRACKERS",
+                        trackerRoute = "FITNESS",
+                        targetId = f.id
+                    )
+                )
+            }
+        }
+
+        revisionBlocks.forEach { r ->
+            if (r.date.isValidDate()) {
+                events.add(
+                    TimelineEvent(
+                        id = "rev_${r.id}",
+                        date = r.date,
+                        time = "",
+                        moduleKey = "STUDY",
+                        title = "${r.subject}: ${r.topic}".trim(':', ' '),
+                        subtitle = "${r.durationMinutes} min",
+                        badge = if (r.isCompleted) "DONE" else "STUDY",
+                        accentHex = 0xFF059669L,
+                        targetTab = "TRACKERS",
+                        trackerRoute = "REVISION",
+                        targetId = r.id
+                    )
+                )
+            }
+        }
+
+        habitLogs.forEach { h ->
+            if (h.date.isValidDate()) {
+                events.add(
+                    TimelineEvent(
+                        id = "hab_${h.date}",
+                        date = h.date,
+                        time = h.timeStr,
+                        moduleKey = "HABITS",
+                        title = if (habitDiscreteMode) "Daily Log" else h.status,
+                        subtitle = if (habitDiscreteMode) "" else h.habitType.ifBlank { h.reflectionNote },
+                        badge = if (habitDiscreteMode) "LOG" else h.status,
+                        accentHex = if (h.status == "CLEAN") 0xFF10B981L else 0xFFDC2626L,
+                        targetTab = "TRACKERS",
+                        trackerRoute = "HABIT",
+                        targetId = h.date
+                    )
+                )
+            }
+        }
+
+        mediaItems.forEach { m ->
+            val d = m.finishDate.takeIf { it.isValidDate() }
+                ?: m.startDate.takeIf { it.isValidDate() }
+                ?: formatDate(Date(m.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "med_${m.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "MEDIA",
+                    title = m.title,
+                    subtitle = "${m.mediaType} · ${m.completedEpisodes}/${m.totalEpisodes}",
+                    badge = m.status,
+                    accentHex = 0xFFE11D48L,
+                    targetTab = "TRACKERS",
+                    trackerRoute = "MEDIA",
+                    targetId = m.id
+                )
+            )
+        }
+
+        val goalsById = goals.associateBy { it.id }
+        goals.forEach { g ->
+            val d = g.deadline.takeIf { it.isValidDate() } ?: formatDate(Date(g.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "goal_${g.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "GOALS",
+                    title = g.title,
+                    subtitle = "${String.format(Locale.US, "%.0f", g.progressRatio * 100)}%",
+                    badge = if (g.isCompleted) "ACHIEVED" else g.category,
+                    accentHex = g.accentColorHex,
+                    targetTab = "TRACKERS",
+                    trackerRoute = "GOALS",
+                    targetId = g.id
+                )
+            )
+        }
+
+        goalProgressLogs.forEach { l ->
+            val g = goalsById[l.goalId]
+            if (l.date.isValidDate()) {
+                events.add(
+                    TimelineEvent(
+                        id = "glog_${l.id}",
+                        date = l.date,
+                        time = "",
+                        moduleKey = "GOALS",
+                        title = g?.title ?: "Goal Progress",
+                        subtitle = "+${l.valueDelta} → ${l.totalAfter} ${g?.unit.orEmpty()}".trim(),
+                        badge = "PROGRESS",
+                        accentHex = g?.accentColorHex ?: 0xFFF97316L,
+                        targetTab = "TRACKERS",
+                        trackerRoute = "GOALS",
+                        targetId = l.goalId
+                    )
+                )
+            }
+        }
+
+        goalMilestones.filter { it.isCompleted }.forEach { gm ->
+            val g = goalsById[gm.goalId]
+            val d = gm.completedAt?.let { formatDate(Date(it)) } ?: formatDate(Date(gm.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "gms_${gm.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "GOALS",
+                    title = gm.title,
+                    subtitle = g?.title ?: "Milestone",
+                    badge = "MILESTONE",
+                    accentHex = 0xFFF59E0BL,
+                    targetTab = "TRACKERS",
+                    trackerRoute = "GOALS",
+                    targetId = gm.goalId
+                )
+            )
+        }
+
+        val tablesById = customTables.associateBy { it.id }
+        customRows.forEach { r ->
+            val table = tablesById[r.tableId]
+            val d = r.dateOrGroup.takeIf { it.isValidDate() } ?: formatDate(Date(r.updatedAt))
+            events.add(
+                TimelineEvent(
+                    id = "crow_${r.id}",
+                    date = d,
+                    time = "",
+                    moduleKey = "CUSTOM",
+                    title = table?.title ?: "Tracker Entry",
+                    subtitle = r.dateOrGroup.ifBlank { r.notes.ifBlank { r.numericValue.toString() } },
+                    badge = "RECORD",
+                    accentHex = table?.accentColorHex ?: 0xFF164E63L,
+                    targetTab = "TRACKERS",
+                    trackerRoute = "CUSTOM",
+                    targetId = r.tableId
+                )
+            )
+        }
+
+        return events.sortedWith(compareByDescending<TimelineEvent> { it.date }.thenByDescending { it.time })
+    }
+
+    private fun todoEffectiveDate(t: TodoItem): String {
+        if (t.dueDate.isValidDate()) return t.dueDate
+        if (t.completedAt != null) return formatDate(Date(t.completedAt))
+        return ""
+    }
+
+    private fun pctChange(prev: Double, current: Double): Double? {
+        if (abs(prev) < 1e-9 && abs(current) < 1e-9) return 0.0
+        if (abs(prev) < 1e-9) return null
+        return ((current - prev) / prev) * 100.0
+    }
+
+    private fun previousMonthPrefix(todayIso: String): String {
+        val d = parseIso(todayIso) ?: Date()
+        val cal = Calendar.getInstance().apply {
+            time = d
+            add(Calendar.MONTH, -1)
+        }
+        return SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
+    }
+
+    private fun isoWeekLabel(dateIso: String): String {
+        val d = parseIso(dateIso) ?: return dateIso
+        val cal = Calendar.getInstance(Locale.US).apply {
+            minimalDaysInFirstWeek = 4
+            firstDayOfWeek = Calendar.MONDAY
+            time = d
+        }
+        val year = cal.get(Calendar.YEAR)
+        val week = cal.get(Calendar.WEEK_OF_YEAR)
+        return String.format(Locale.US, "%04d-W%02d", year, week)
+    }
+
+    private fun shiftIso(baseIso: String, deltaDays: Int): String {
+        val d = parseIso(baseIso) ?: Date()
+        val cal = Calendar.getInstance().apply {
+            time = d
+            add(Calendar.DAY_OF_YEAR, deltaDays)
+        }
+        return formatDate(cal.time)
+    }
+
+    private fun daysBetween(fromIso: String, toIso: String): Int {
+        val a = parseIso(fromIso)?.time ?: return 0
+        val b = parseIso(toIso)?.time ?: return 0
+        return ((b - a) / 86_400_000L).toInt()
+    }
+
+    private fun parseIso(s: String): Date? = runCatching {
+        if (!s.isValidDate()) null else isoFormat.parse(s)
+    }.getOrNull()
+
+    private fun formatDate(d: Date): String = isoFormat.format(d)
+
+    private fun String.isValidDate(): Boolean = matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+}

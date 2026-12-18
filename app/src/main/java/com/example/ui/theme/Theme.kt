@@ -61,6 +61,49 @@ private val OceanTealLight = lightColorScheme(
 
 private fun colorSchemeFor(palette: AccentPalette, isDark: Boolean): ColorScheme {
     return when (palette) {
+        AccentPalette.NAVY_ORANGE -> if (isDark) {
+            OceanTealDark.copy(
+                primary = NavyOrangePrimaryDark,
+                onPrimary = NavyOrangeOnPrimaryDark,
+                primaryContainer = NavyOrangeContainerDark,
+                onPrimaryContainer = NavyOrangeOnContainerDark,
+                secondary = Color(0xFFFDBA74),
+                onSecondary = Color(0xFF431407),
+                secondaryContainer = Color(0xFF7C2D12),
+                onSecondaryContainer = Color(0xFFFFEDD5),
+                tertiary = Color(0xFF60A5FA),
+                tertiaryContainer = Color(0xFF1E3A8A),
+                onTertiaryContainer = Color(0xFFDBEAFE),
+                background = NavyOrangeBgDark,
+                onBackground = Color(0xFFF8FAFC),
+                surface = NavyOrangeSurfaceDark,
+                onSurface = Color(0xFFF8FAFC),
+                surfaceVariant = NavyOrangeSurfaceVariantDark,
+                onSurfaceVariant = Color(0xFFA5B4CE),
+                outline = NavyOrangeOutlineDark
+            )
+        } else {
+            OceanTealLight.copy(
+                primary = NavyOrangePrimaryLight,
+                onPrimary = Color.White,
+                primaryContainer = NavyOrangePrimaryContainerLight,
+                onPrimaryContainer = NavyOrangeOnContainerLight,
+                secondary = NavyOrangeSecondaryLight,
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE2E8F0),
+                onSecondaryContainer = Color(0xFF0F172A),
+                tertiary = Color(0xFF2563EB),
+                tertiaryContainer = Color(0xFFDBEAFE),
+                onTertiaryContainer = Color(0xFF1E3A8A),
+                background = NavyOrangeBgLight,
+                onBackground = Color(0xFF0F172A),
+                surface = Color.White,
+                onSurface = Color(0xFF0F172A),
+                surfaceVariant = NavyOrangeSurfaceVariantLight,
+                onSurfaceVariant = Color(0xFF475569),
+                outline = Color(0xFFCBD5E1)
+            )
+        }
         AccentPalette.OCEAN_TEAL -> if (isDark) OceanTealDark else OceanTealLight
         AccentPalette.EMERALD_MINT -> if (isDark) {
             OceanTealDark.copy(
@@ -202,7 +245,7 @@ private fun shapesFor(cornerStyle: CornerStyle): Shapes = when (cornerStyle) {
 fun LifeLedgerTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     language: AppLanguage = AppLanguage.EN,
-    accentPalette: AccentPalette = AccentPalette.OCEAN_TEAL,
+    accentPalette: AccentPalette = AccentPalette.NAVY_ORANGE,
     cornerStyle: CornerStyle = CornerStyle.ROUNDED,
     content: @Composable () -> Unit
 ) {

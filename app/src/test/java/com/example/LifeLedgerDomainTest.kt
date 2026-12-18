@@ -11,6 +11,7 @@ import com.example.data.model.TutoringSession
 import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.CornerStyle
+import com.example.data.prefs.HomeLayoutPreset
 import com.example.data.prefs.NavbarPosition
 import com.example.data.prefs.StartTab
 import com.example.data.prefs.UiDensity
@@ -117,16 +118,32 @@ class LifeLedgerDomainTest {
         assertEquals(listOf("Hentai", "Regular Porn", "Masturbation"), settings.customHabitTypes())
         assertTrue(settings.hiddenBuiltinTrackers().isEmpty())
         assertEquals(NavbarPosition.AUTO, settings.navbarPosition)
-        assertEquals(AccentPalette.OCEAN_TEAL, settings.accentPalette)
+        assertEquals(AccentPalette.NAVY_ORANGE, settings.accentPalette)
         assertEquals(UiDensity.STANDARD, settings.uiDensity)
         assertEquals(CornerStyle.ROUNDED, settings.cornerStyle)
         assertEquals(StartTab.HOME, settings.startTab)
         assertTrue(settings.confirmBeforeDelete)
         assertTrue(settings.showTopBarLangToggle)
         assertTrue(settings.showTopBarThemeToggle)
+        assertTrue(settings.showDashboardHero)
+        assertTrue(settings.showDashboardAiBrief)
         assertTrue(settings.showDashboardQuickActions)
         assertTrue(settings.showDashboardKpis)
         assertTrue(settings.showDashboardCashflowChart)
+        assertTrue(settings.showDashboardTodaysTasks)
+        assertTrue(settings.showDashboardTodaysStudy)
+        assertEquals(HomeLayoutPreset.BALANCED, settings.homeLayoutPreset)
+        assertEquals(0, settings.dashboardKpiColumns)
+        assertEquals("", settings.dashboardGreetingTagline)
+        assertTrue(StartTab.entries.contains(StartTab.AI))
+        assertTrue(settings.showDashboardPinned)
+        assertEquals(com.example.data.model.TodoSortMode.CUSTOM, settings.todoSortMode)
+        assertEquals(com.example.data.model.TodoGroupMode.NONE, settings.todoGroupMode)
+        assertEquals(com.example.data.model.TodoViewStyle.CARDS, settings.todoViewStyle)
+        assertTrue(settings.todoShowCompleted)
+        assertEquals(com.example.data.model.TodoSortMode.DUE_DATE, settings.plannerSortMode)
+        assertEquals(com.example.data.model.PlannerViewStyle.CARDS, settings.plannerViewStyle)
+        assertTrue(settings.plannerShowCompleted)
     }
 
     @Test
@@ -135,8 +152,19 @@ class LifeLedgerDomainTest {
         AppLanguage.entries.forEach { lang ->
             val s = stringsFor(lang)
             assertTrue("Missing navHome for $lang", s.navHome.isNotBlank())
+            assertTrue("Missing navAi for $lang", s.navAi.isNotBlank())
+            assertTrue("Missing aiBriefTitle for $lang", s.aiBriefTitle.isNotBlank())
+            assertTrue("Missing customizeHomeTitle for $lang", s.customizeHomeTitle.isNotBlank())
+            assertTrue("Missing homeLayoutPresetLabel for $lang", s.homeLayoutPresetLabel.isNotBlank())
+            assertTrue("Missing customCurrencyOption for $lang", s.customCurrencyOption.isNotBlank())
             assertTrue("Missing navbarPositionLabel for $lang", s.navbarPositionLabel.isNotBlank())
             assertTrue("Missing customizationSection for $lang", s.customizationSection.isNotBlank())
+            assertTrue("Missing pinLabel for $lang", s.pinLabel.isNotBlank())
+            assertTrue("Missing unpinLabel for $lang", s.unpinLabel.isNotBlank())
+            assertTrue("Missing pinnedItemsTitle for $lang", s.pinnedItemsTitle.isNotBlank())
+            assertTrue("Missing customizeProductivityTitle for $lang", s.customizeProductivityTitle.isNotBlank())
+            assertTrue("Missing customizeTabsSection for $lang", s.customizeTabsSection.isNotBlank())
+            assertTrue("Missing savedPromptsTitle for $lang", s.savedPromptsTitle.isNotBlank())
             assertEquals("Expected 7 dayNamesShort for $lang", 7, s.dayNamesShort.size)
         }
 
@@ -153,13 +181,54 @@ class LifeLedgerDomainTest {
         val jaSamples = listOf(
             JapaneseStrings.appTitle,
             JapaneseStrings.navHome,
+            JapaneseStrings.navAi,
             JapaneseStrings.navTrackers,
             JapaneseStrings.navReports,
             JapaneseStrings.skipSignInButton,
             JapaneseStrings.habitTypeLabel,
             JapaneseStrings.addCustomTrackerButton,
             JapaneseStrings.navbarPositionLabel,
-            JapaneseStrings.customizationSection
+            JapaneseStrings.customizationSection,
+            JapaneseStrings.aiBriefTitle,
+            JapaneseStrings.customizeHomeTitle,
+            JapaneseStrings.homeLayoutPresetLabel,
+            JapaneseStrings.customCurrencyOption,
+            JapaneseStrings.pinLabel,
+            JapaneseStrings.unpinLabel,
+            JapaneseStrings.pinnedItemsTitle,
+            JapaneseStrings.pinnedOnlyFilter,
+            JapaneseStrings.noPinnedItemsHint,
+            JapaneseStrings.renameLabel,
+            JapaneseStrings.moveUpLabel,
+            JapaneseStrings.moveDownLabel,
+            JapaneseStrings.sortByLabel,
+            JapaneseStrings.sortCustomOrder,
+            JapaneseStrings.sortPinnedFirst,
+            JapaneseStrings.sortPriority,
+            JapaneseStrings.sortDueDate,
+            JapaneseStrings.sortTitle,
+            JapaneseStrings.sortStatus,
+            JapaneseStrings.groupByLabel,
+            JapaneseStrings.groupNone,
+            JapaneseStrings.groupCategory,
+            JapaneseStrings.groupPriority,
+            JapaneseStrings.groupDate,
+            JapaneseStrings.groupStatus,
+            JapaneseStrings.viewCompactLabel,
+            JapaneseStrings.viewBoardLabel,
+            JapaneseStrings.showCompletedLabel,
+            JapaneseStrings.clearCompletedButton,
+            JapaneseStrings.subtasksLabel,
+            JapaneseStrings.addSubtaskHint,
+            JapaneseStrings.customizeProductivityTitle,
+            JapaneseStrings.manageCategoriesLabel,
+            JapaneseStrings.managePlannerTagsLabel,
+            JapaneseStrings.plannerViewTypesLabel,
+            JapaneseStrings.showDashPinnedLabel,
+            JapaneseStrings.customizeTabsSection,
+            JapaneseStrings.resetOrderButton,
+            JapaneseStrings.savePromptLabel,
+            JapaneseStrings.savedPromptsTitle
         )
         jaSamples.forEach { text ->
             assertFalse("Unexpected Latin letters in Japanese string: $text", text.any { it in 'a'..'z' || it in 'A'..'Z' })
@@ -167,17 +236,78 @@ class LifeLedgerDomainTest {
 
         val zhSamples = listOf(
             ChineseStrings.navHome,
+            ChineseStrings.navAi,
             ChineseStrings.navTrackers,
             ChineseStrings.navReports,
             ChineseStrings.skipSignInButton,
             ChineseStrings.habitTypeLabel,
             ChineseStrings.addCustomTrackerButton,
             ChineseStrings.navbarPositionLabel,
-            ChineseStrings.customizationSection
+            ChineseStrings.customizationSection,
+            ChineseStrings.aiBriefTitle,
+            ChineseStrings.customizeHomeTitle,
+            ChineseStrings.homeLayoutPresetLabel,
+            ChineseStrings.customCurrencyOption,
+            ChineseStrings.pinLabel,
+            ChineseStrings.unpinLabel,
+            ChineseStrings.pinnedItemsTitle,
+            ChineseStrings.pinnedOnlyFilter,
+            ChineseStrings.noPinnedItemsHint,
+            ChineseStrings.renameLabel,
+            ChineseStrings.moveUpLabel,
+            ChineseStrings.moveDownLabel,
+            ChineseStrings.sortByLabel,
+            ChineseStrings.sortCustomOrder,
+            ChineseStrings.sortPinnedFirst,
+            ChineseStrings.sortPriority,
+            ChineseStrings.sortDueDate,
+            ChineseStrings.sortTitle,
+            ChineseStrings.sortStatus,
+            ChineseStrings.groupByLabel,
+            ChineseStrings.groupNone,
+            ChineseStrings.groupCategory,
+            ChineseStrings.groupPriority,
+            ChineseStrings.groupDate,
+            ChineseStrings.groupStatus,
+            ChineseStrings.viewCompactLabel,
+            ChineseStrings.viewBoardLabel,
+            ChineseStrings.showCompletedLabel,
+            ChineseStrings.clearCompletedButton,
+            ChineseStrings.subtasksLabel,
+            ChineseStrings.addSubtaskHint,
+            ChineseStrings.customizeProductivityTitle,
+            ChineseStrings.manageCategoriesLabel,
+            ChineseStrings.managePlannerTagsLabel,
+            ChineseStrings.plannerViewTypesLabel,
+            ChineseStrings.showDashPinnedLabel,
+            ChineseStrings.customizeTabsSection,
+            ChineseStrings.resetOrderButton,
+            ChineseStrings.savePromptLabel,
+            ChineseStrings.savedPromptsTitle
         )
         zhSamples.forEach { text ->
             assertFalse("Unexpected Latin letters in Chinese string: $text", text.any { it in 'a'..'z' || it in 'A'..'Z' })
         }
+    }
+
+    @Test
+    fun organizationOrderHelpers_moveAndNormalizeKeysDeterministically() {
+        val normalized = com.example.data.model.OrganizationCodec.normalizeOrderedKeys(
+            saved = listOf("SETTINGS", "HOME", "UNKNOWN"),
+            defaults = listOf("HOME", "AI", "TASKS", "SETTINGS")
+        )
+        assertEquals(listOf("SETTINGS", "HOME", "AI", "TASKS"), normalized)
+
+        val moved = com.example.data.model.OrganizationCodec.moveKeyInOrder(normalized, "AI", -1)
+        assertEquals(listOf("SETTINGS", "AI", "HOME", "TASKS"), moved)
+
+        val seeded = com.example.data.model.OrganizationCodec.moveStringIdWithSeed(
+            currentOrder = emptyList(),
+            visibleIds = listOf("id1", "id2", "id3"),
+            targetId = "id3",
+            delta = -1
+        )
+        assertEquals(listOf("id1", "id3", "id2"), seeded)
     }
 
     @Test
@@ -203,5 +333,95 @@ class LifeLedgerDomainTest {
         assertFalse(InputSanitizers.isValidTime24("12:60"))
         assertFalse(InputSanitizers.isValidTime24("", allowBlank = false))
         assertTrue(InputSanitizers.isValidTime24("", allowBlank = true))
+
+        assertTrue(InputSanitizers.COMMON_CURRENCIES.containsAll(listOf("EGP", "JPY", "USD")))
+    }
+
+    @Test
+    fun osStrings_supportsAllEightLanguagesWithPureJaAndZhScripts() {
+        AppLanguage.entries.forEach { lang ->
+            val os = stringsFor(lang).os
+            val fields = listOf(
+                os.modeOverview, os.modeToday, os.modeInsights, os.modeActivity,
+                os.range7Days, os.range30Days, os.range90Days, os.rangeAllTime, os.rangeCustom,
+                os.upcomingDeadlinesTitle, os.personalMilestonesTitle, os.recentActivityTitle, os.universalTimelineTitle,
+                os.goalsTitle, os.newGoalButton, os.logProgressButton, os.addMilestoneButton,
+                os.viewKanban, os.viewCalendar, os.fieldDropdown, os.fieldMultiSelect,
+                os.fieldAttachment, os.fieldRelation, os.fieldFormula,
+                os.aiPrivacyTitle, os.aiProposalTitle, os.aiApproveAction, os.aiDismissAction,
+                os.dataManagementSection, os.encryptedBackupButton, os.autoBackupsTitle, os.trashTitle
+            )
+            fields.forEach { text ->
+                assertTrue("Blank OS string in $lang", text.isNotBlank())
+                if (lang == AppLanguage.JA || lang == AppLanguage.ZH) {
+                    assertFalse("Unexpected Latin letter in $lang OS string: $text", text.any { it in 'a'..'z' || it in 'A'..'Z' })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun lifeIntelligenceEngine_computesAnalyticsMoMProductiveWeekAndTimeline() {
+        val todos = listOf(
+            com.example.data.model.TodoItem(id = "t1", title = "Task 1", dueDate = "2026-12-08", isCompleted = true),
+            com.example.data.model.TodoItem(id = "t2", title = "Task 2", dueDate = "2026-12-09", isCompleted = true),
+            com.example.data.model.TodoItem(id = "t3", title = "Task 3", dueDate = "2026-12-17", isCompleted = false)
+        )
+        val cashflow = listOf(
+            CashflowEntry(id = "c1", date = "2026-11-15", type = "EXPENSE", partyOrItem = "Rent", amount = 100.0, category = "Housing"),
+            CashflowEntry(id = "c2", date = "2026-12-10", type = "EXPENSE", partyOrItem = "Groceries", amount = 150.0, category = "Food"),
+            CashflowEntry(id = "c3", date = "2026-12-11", type = "INCOME", partyOrItem = "Salary", amount = 500.0, category = "Work")
+        )
+        val fitness = listOf(
+            FitnessRecord(id = "f1", date = "2026-12-01", heightCm = 176.0, weightKg = 76.0, bodyFatPercent = 20.0),
+            FitnessRecord(id = "f2", date = "2026-12-17", heightCm = 176.0, weightKg = 74.5, bodyFatPercent = 18.8)
+        )
+        val goals = listOf(
+            com.example.data.model.Goal(id = "g1", title = "Read 12 Books", targetValue = 12.0, currentValue = 3.0, deadline = "2026-12-20"),
+            com.example.data.model.Goal(id = "g2", title = "Run 50km", targetValue = 50.0, currentValue = 50.0, isCompleted = true)
+        )
+        val milestones = listOf(
+            com.example.data.model.GoalMilestone(id = "gm1", goalId = "g2", title = "First 25km", isCompleted = true, completedAt = 1_765_900_000_000L)
+        )
+        val revision = listOf(
+            RevisionBlock(id = "r1", date = "2026-12-08", dayLabel = "Tue", subject = "Math", topic = "Calculus", durationMinutes = 90, isCompleted = true)
+        )
+
+        val snap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = todos,
+            plannerBlocks = emptyList(),
+            cashflow = cashflow,
+            japanExpenses = emptyList(),
+            fitnessRecords = fitness,
+            tutoringSessions = emptyList(),
+            revisionBlocks = revision,
+            habitLogs = emptyList(),
+            mediaItems = emptyList(),
+            goals = goals,
+            goalMilestones = milestones,
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(defaultCurrency = "USD"),
+            currentStreak = 8,
+            bestStreak = 10,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-17"
+        )
+
+        assertEquals(500.0, snap.thisMonthIncome, 0.001)
+        assertEquals(150.0, snap.thisMonthExpense, 0.001)
+        assertEquals(100.0, snap.prevMonthExpense, 0.001)
+        assertEquals(50.0, snap.expenseMoMChangePct!!, 0.01)
+        assertEquals(3, snap.mostProductiveWeekCount) // 2 tasks + 1 revision in W50
+        assertEquals(1.5, snap.revisionHoursCompleted, 0.001)
+        assertEquals(-1.5, snap.weightDeltaKg!!, 0.001)
+        assertEquals(-1.2, snap.bodyFatDeltaPct!!, 0.001)
+        assertEquals(1, snap.fallingBehindGoals.size)
+        assertEquals("g1", snap.fallingBehindGoals.first().id)
+        assertTrue(snap.personalMilestones.any { it.id == "streak_7" })
+        assertTrue(snap.personalMilestones.any { it.id == "gm1" })
+        assertTrue(snap.recentActivities.isNotEmpty())
+        assertTrue(snap.recentActivities.first().date >= snap.recentActivities.last().date)
     }
 }

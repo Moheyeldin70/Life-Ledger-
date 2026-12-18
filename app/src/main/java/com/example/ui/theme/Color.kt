@@ -52,3 +52,21 @@ val EmeraldSuccessLight = Color(0xFF34D399)
 val CrimsonError = Color(0xFFDC2626)
 val CrimsonErrorLight = Color(0xFFF87171)
 val CoralAccent = Color(0xFFEA580C)
+
+// Signature Deep Navy + Orange Identity
+val NavyOrangePrimaryLight = Color(0xFFEA580C)
+val NavyOrangePrimaryContainerLight = Color(0xFFFFEDD5)
+val NavyOrangeOnContainerLight = Color(0xFF7C2D12)
+val NavyOrangeSecondaryLight = Color(0xFF0F172A)
+val NavyOrangeBgLight = Color(0xFFF8FAFC)
+val NavyOrangeSurfaceVariantLight = Color(0xFFE2E8F0)
+
+val NavyOrangePrimaryDark = Color(0xFFFB923C)
+val NavyOrangeOnPrimaryDark = Color(0xFF431407)
+val NavyOrangeContainerDark = Color(0xFF9A3412)
+val NavyOrangeOnContainerDark = Color(0xFFFFEDD5)
+val NavyOrangeBgDark = Color(0xFF0A101E)
+val NavyOrangeSurfaceDark = Color(0xFF101A2E)
+val NavyOrangeSurfaceVariantDark = Color(0xFF18243E)
+val NavyOrangeOutlineDark = Color(0xFF28354F)
+

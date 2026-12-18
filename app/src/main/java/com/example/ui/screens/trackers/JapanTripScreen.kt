@@ -55,11 +55,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDatePickerState
 import com.example.R
 import com.example.data.model.JapanExpense
+import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.CurrencySelectorField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -73,10 +76,14 @@ fun JapanTripScreen(
     onUpsert: (JapanExpense) -> Unit,
     onDelete: (JapanExpense) -> Unit,
     onUpdateRate: (Double) -> Unit,
-    onLoadTemplate: () -> Unit = {}
+    onLoadTemplate: () -> Unit = {},
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val fallbackCur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var scopeFilter by remember { mutableStateOf("ALL") } // ALL, JAPAN, EGYPT
     var editingItem by remember { mutableStateOf<JapanExpense?>(null) }
@@ -252,6 +259,22 @@ fun JapanTripScreen(
                                 Text("${item.quantity} × ${String.format(Locale.US, "%.0f", item.unitPriceYen)} ${item.primaryCurrency}", style = MaterialTheme.typography.labelSmall)
                                 Text("${String.format(Locale.US, "%.0f", item.totalEgp)} ${item.secondaryCurrency}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 Row {
+                                    PinToggleIconButton(
+                                        isPinned = "japan:${item.id}" in pinnedKeys,
+                                        onToggle = {
+                                            onTogglePin(
+                                                PinnedItem(
+                                                    key = "japan:${item.id}",
+                                                    kind = "JAPAN",
+                                                    targetTab = "TRACKERS",
+                                                    trackerRoute = "JAPAN",
+                                                    targetId = item.id,
+                                                    title = item.productName,
+                                                    subtitle = "${String.format(Locale.US, "%,.0f", item.totalYen)} ${item.primaryCurrency}"
+                                                )
+                                            )
+                                        }
+                                    )
                                     IconButton(onClick = { editingItem = item; showDialog = true }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                                     }
@@ -291,6 +314,22 @@ fun JapanTripScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            PinToggleIconButton(
+                                isPinned = "japan:${item.id}" in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = "japan:${item.id}",
+                                            kind = "JAPAN",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "JAPAN",
+                                            targetId = item.id,
+                                            title = item.productName,
+                                            subtitle = "${String.format(Locale.US, "%,.0f", item.totalYen)} ${item.primaryCurrency}"
+                                        )
+                                    )
+                                }
+                            )
                             IconButton(onClick = { editingItem = item; showDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                             }
@@ -390,8 +429,20 @@ private fun JapanExpenseDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = primaryCur, onValueChange = { primaryCur = it.take(8) }, label = { Text("${strings.currencyLabel} 1") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = secondaryCur, onValueChange = { secondaryCur = it.take(8) }, label = { Text("${strings.currencyLabel} 2") }, singleLine = true, modifier = Modifier.weight(1f))
+                    CurrencySelectorField(
+                        value = primaryCur,
+                        onValueChange = { primaryCur = it },
+                        label = "${strings.currencyLabel} 1",
+                        modifier = Modifier.weight(1f),
+                        testTag = "japan_primary_currency_select"
+                    )
+                    CurrencySelectorField(
+                        value = secondaryCur,
+                        onValueChange = { secondaryCur = it },
+                        label = "${strings.currencyLabel} 2",
+                        modifier = Modifier.weight(1f),
+                        testTag = "japan_secondary_currency_select"
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = scope == "JAPAN", onClick = { scope = "JAPAN" }, label = { Text(strings.inJapan) })

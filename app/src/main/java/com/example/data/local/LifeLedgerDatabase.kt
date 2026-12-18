@@ -12,12 +12,16 @@ import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
 import com.example.data.model.GeneratedReport
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
 import com.example.data.model.PlannerBlock
 import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
+import com.example.data.model.TrashItem
 import com.example.data.model.TutoringSession
 
 @Database(
@@ -34,9 +38,13 @@ import com.example.data.model.TutoringSession
         MediaItem::class,
         GeneratedReport::class,
         CustomTrackerTable::class,
-        CustomTrackerRow::class
+        CustomTrackerRow::class,
+        Goal::class,
+        GoalMilestone::class,
+        GoalProgressLog::class,
+        TrashItem::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LifeLedgerDatabase : RoomDatabase() {
@@ -111,6 +119,70 @@ abstract class LifeLedgerDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS goals (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        targetValue REAL NOT NULL,
+                        currentValue REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        deadline TEXT NOT NULL,
+                        linkedTodoCategory TEXT NOT NULL,
+                        linkedTrackerId TEXT NOT NULL,
+                        isCompleted INTEGER NOT NULL,
+                        accentColorHex INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS goal_milestones (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        goalId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        targetThreshold REAL NOT NULL,
+                        isCompleted INTEGER NOT NULL,
+                        completedAt INTEGER,
+                        sortOrder INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS goal_progress_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        goalId TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        valueDelta REAL NOT NULL,
+                        totalAfter REAL NOT NULL,
+                        note TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS trash_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        entityType TEXT NOT NULL,
+                        entityId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        payloadJson TEXT NOT NULL,
+                        deletedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): LifeLedgerDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -118,11 +190,11 @@ abstract class LifeLedgerDatabase : RoomDatabase() {
                     LifeLedgerDatabase::class.java,
                     "life_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
+

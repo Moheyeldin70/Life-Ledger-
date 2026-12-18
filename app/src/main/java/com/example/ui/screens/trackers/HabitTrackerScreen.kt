@@ -60,12 +60,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.data.model.HabitLog
+import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TimePickerField
@@ -89,9 +91,13 @@ fun HabitTrackerScreen(
     onToggleDiscrete: (Boolean) -> Unit,
     onAddCustomType: (String) -> Unit,
     onRenameCustomType: (String, String) -> Unit,
-    onDeleteCustomType: (String) -> Unit
+    onDeleteCustomType: (String) -> Unit,
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var isPinUnlocked by remember(state.settings.habitPinCode) { mutableStateOf(state.settings.habitPinCode.isBlank()) }
     var pinInput by remember { mutableStateOf("") }
@@ -324,6 +330,22 @@ fun HabitTrackerScreen(
                                 Text(log.reflectionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        PinToggleIconButton(
+                            isPinned = "habit:${log.date}" in pinnedKeys,
+                            onToggle = {
+                                onTogglePin(
+                                    PinnedItem(
+                                        key = "habit:${log.date}",
+                                        kind = "HABIT",
+                                        targetTab = "TRACKERS",
+                                        trackerRoute = "HABIT",
+                                        targetId = log.date,
+                                        title = "${log.date} • ${if (discrete) (if (isClean) "Target Met" else "Reset") else log.status}",
+                                        subtitle = if (discrete) "" else log.habitType
+                                    )
+                                )
+                            }
+                        )
                         IconButton(onClick = { editingLog = log; showEntryDialog = true }) {
                             Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                         }

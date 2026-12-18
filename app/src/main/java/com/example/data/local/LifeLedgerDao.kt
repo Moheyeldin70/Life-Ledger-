@@ -271,5 +271,86 @@ interface LifeLedgerDao {
 
     @Query("DELETE FROM custom_tracker_rows")
     suspend fun clearCustomTrackerRows()
+
+    // --- Goals, Milestones & Progress Logs ---
+    @Query("SELECT * FROM goals ORDER BY isCompleted ASC, sortOrder ASC, deadline ASC, updatedAt DESC")
+    fun observeGoals(): Flow<List<com.example.data.model.Goal>>
+
+    @Query("SELECT * FROM goals")
+    suspend fun getAllGoalsOnce(): List<com.example.data.model.Goal>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoal(item: com.example.data.model.Goal)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoals(items: List<com.example.data.model.Goal>)
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun deleteGoal(id: String)
+
+    @Query("DELETE FROM goals")
+    suspend fun clearGoals()
+
+    @Query("SELECT * FROM goal_milestones ORDER BY sortOrder ASC, updatedAt ASC")
+    fun observeGoalMilestones(): Flow<List<com.example.data.model.GoalMilestone>>
+
+    @Query("SELECT * FROM goal_milestones")
+    suspend fun getAllGoalMilestonesOnce(): List<com.example.data.model.GoalMilestone>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoalMilestone(item: com.example.data.model.GoalMilestone)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoalMilestones(items: List<com.example.data.model.GoalMilestone>)
+
+    @Query("DELETE FROM goal_milestones WHERE id = :id")
+    suspend fun deleteGoalMilestone(id: String)
+
+    @Query("DELETE FROM goal_milestones WHERE goalId = :goalId")
+    suspend fun deleteMilestonesForGoal(goalId: String)
+
+    @Query("DELETE FROM goal_milestones")
+    suspend fun clearGoalMilestones()
+
+    @Query("SELECT * FROM goal_progress_logs ORDER BY date DESC, updatedAt DESC")
+    fun observeGoalProgressLogs(): Flow<List<com.example.data.model.GoalProgressLog>>
+
+    @Query("SELECT * FROM goal_progress_logs")
+    suspend fun getAllGoalProgressLogsOnce(): List<com.example.data.model.GoalProgressLog>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoalProgressLog(item: com.example.data.model.GoalProgressLog)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoalProgressLogs(items: List<com.example.data.model.GoalProgressLog>)
+
+    @Query("DELETE FROM goal_progress_logs WHERE goalId = :goalId")
+    suspend fun deleteProgressLogsForGoal(goalId: String)
+
+    @Query("DELETE FROM goal_progress_logs WHERE id = :id")
+    suspend fun deleteGoalProgressLog(id: String)
+
+    @Query("DELETE FROM goal_progress_logs")
+    suspend fun clearGoalProgressLogs()
+
+    // --- Trash & Recovery ---
+    @Query("SELECT * FROM trash_items ORDER BY deletedAt DESC")
+    fun observeTrashItems(): Flow<List<com.example.data.model.TrashItem>>
+
+    @Query("SELECT * FROM trash_items")
+    suspend fun getAllTrashItemsOnce(): List<com.example.data.model.TrashItem>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrashItem(item: com.example.data.model.TrashItem)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrashItems(items: List<com.example.data.model.TrashItem>)
+
+    @Query("DELETE FROM trash_items WHERE id = :id")
+    suspend fun deleteTrashItem(id: String)
+
+    @Query("DELETE FROM trash_items")
+    suspend fun clearTrashItems()
 }
+
 

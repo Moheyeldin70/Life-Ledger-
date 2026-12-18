@@ -49,14 +49,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.data.model.BudgetRule
 import com.example.data.model.CashflowEntry
+import com.example.data.model.PinnedItem
 import com.example.data.prefs.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.CashflowBarChart
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.CurrencySelectorField
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.MoveUpDownButtons
+import com.example.ui.components.PinToggleIconButton
+import com.example.ui.components.RenameItemDialog
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -76,10 +81,15 @@ fun BudgetLedgerScreen(
     onDeleteCashflow: (CashflowEntry) -> Unit,
     onUpsertBudgetRule: (BudgetRule) -> Unit,
     onDeleteBudgetRule: (BudgetRule) -> Unit,
-    onApplyStarterSplit: () -> Unit
+    onMoveBudgetRule: (BudgetRule, Int) -> Unit = { _, _ -> },
+    onApplyStarterSplit: () -> Unit,
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var typeFilter by remember { mutableStateOf("ALL") } // ALL, INCOME, EXPENSE
     var editingEntry by remember { mutableStateOf<CashflowEntry?>(null) }
@@ -90,6 +100,7 @@ fun BudgetLedgerScreen(
     var showAddRuleDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<CashflowEntry?>(null) }
     var pendingDeleteRule by remember { mutableStateOf<BudgetRule?>(null) }
+    var renamingRule by remember { mutableStateOf<BudgetRule?>(null) }
 
     val totalIncome = state.cashflowEntries.filter { it.type == "INCOME" }.sumOf { it.amount }
     val totalExpense = state.cashflowEntries.filter { it.type == "EXPENSE" }.sumOf { it.amount }
@@ -188,7 +199,8 @@ fun BudgetLedgerScreen(
                             Text(strings.applyStarterSplitButton)
                         }
                     } else {
-                        state.budgetRules.forEach { rule ->
+                        val sortedRules = state.budgetRules.sortedBy { it.sortOrder }
+                        sortedRules.forEachIndexed { idx, rule ->
                             val label = when (state.settings.language) {
                                 AppLanguage.AR -> rule.nameAr.ifBlank { rule.name }
                                 AppLanguage.JA -> rule.nameJa.ifBlank { rule.name }
@@ -197,27 +209,54 @@ fun BudgetLedgerScreen(
                             val allocated = totalIncome * (rule.percentage / 100.0)
                             val ruleColor = Color(rule.colorHex)
                             val ruleCur = rule.currency.ifBlank { cur }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("$label (${String.format(Locale.US, "%.1f", rule.percentage)}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text("${String.format(Locale.US, "%,.0f", allocated)} $ruleCur", style = MaterialTheme.typography.labelLarge, color = ruleColor)
+                            val rulePinKey = "budget_rule:${rule.id}"
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("$label (${String.format(Locale.US, "%.1f", rule.percentage)}%)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Text("${String.format(Locale.US, "%,.0f", allocated)} $ruleCur", style = MaterialTheme.typography.labelLarge, color = ruleColor)
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        LinearProgressIndicator(
+                                            progress = { (rule.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
+                                            color = ruleColor,
+                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                        )
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { (rule.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
-                                        color = ruleColor,
-                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                    PinToggleIconButton(
+                                        isPinned = rulePinKey in pinnedKeys,
+                                        onToggle = {
+                                            onTogglePin(
+                                                PinnedItem(
+                                                    key = rulePinKey,
+                                                    kind = "BUDGET_RULE",
+                                                    targetTab = "TRACKERS",
+                                                    trackerRoute = "BUDGET",
+                                                    targetId = rule.id,
+                                                    title = label,
+                                                    subtitle = "${String.format(Locale.US, "%.1f", rule.percentage)}% • $ruleCur"
+                                                )
+                                            )
+                                        }
                                     )
                                 }
-                                IconButton(onClick = { editingRule = rule; showAddRuleDialog = true }) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
-                                }
-                                IconButton(onClick = { pendingDeleteRule = rule }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    MoveUpDownButtons(
+                                        canMoveUp = idx > 0,
+                                        canMoveDown = idx < sortedRules.lastIndex,
+                                        onMoveUp = { onMoveBudgetRule(rule, -1) },
+                                        onMoveDown = { onMoveBudgetRule(rule, 1) }
+                                    )
+                                    IconButton(onClick = { renamingRule = rule }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = strings.renameLabel)
+                                    }
+                                    IconButton(onClick = { editingRule = rule; showAddRuleDialog = true }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
+                                    }
+                                    IconButton(onClick = { pendingDeleteRule = rule }) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
+                                    }
                                 }
                             }
                         }
@@ -277,6 +316,7 @@ fun BudgetLedgerScreen(
                 items(filtered, key = { it.id }) { entry ->
                     val isIncome = entry.type == "INCOME"
                     val entryCur = entry.currency.ifBlank { cur }
+                    val pinKey = "cashflow:${entry.id}"
                     SectionCard {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -291,6 +331,22 @@ fun BudgetLedgerScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (isIncome) EmeraldSuccess else CrimsonError,
                                 fontWeight = FontWeight.Bold
+                            )
+                            PinToggleIconButton(
+                                isPinned = pinKey in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = pinKey,
+                                            kind = "CASHFLOW",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "BUDGET",
+                                            targetId = entry.id,
+                                            title = entry.partyOrItem,
+                                            subtitle = "${entry.date} • ${String.format(Locale.US, "%,.0f", entry.amount)} $entryCur"
+                                        )
+                                    )
+                                }
                             )
                             IconButton(onClick = { editingEntry = entry; showEntryDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
@@ -355,12 +411,12 @@ fun BudgetLedgerScreen(
                         },
                         valueRange = 0f..100f
                     )
-                    OutlinedTextField(
+                    CurrencySelectorField(
                         value = ruleCurrency,
-                        onValueChange = { ruleCurrency = it.take(8) },
-                        label = { Text(strings.currencyLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        onValueChange = { ruleCurrency = it },
+                        label = strings.currencyLabel,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "budget_rule_currency_select"
                     )
                 }
             },
@@ -413,6 +469,18 @@ fun BudgetLedgerScreen(
             onDismiss = { pendingDeleteRule = null }
         )
     }
+
+    renamingRule?.let { targetRule ->
+        RenameItemDialog(
+            title = strings.renameLabel,
+            initialValue = targetRule.name,
+            onDismiss = { renamingRule = null },
+            onConfirm = { newName ->
+                onUpsertBudgetRule(targetRule.copy(name = newName.trim()))
+                renamingRule = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -463,7 +531,13 @@ private fun CashflowDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1.4f)
                     )
-                    OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    CurrencySelectorField(
+                        value = currency,
+                        onValueChange = { currency = it },
+                        label = strings.currencyLabel,
+                        modifier = Modifier.weight(1f),
+                        testTag = "cashflow_currency_select"
+                    )
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(strings.notesLabel) }, modifier = Modifier.fillMaxWidth())
             }

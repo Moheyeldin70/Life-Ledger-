@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.data.model.MediaItem
+import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -69,9 +71,13 @@ fun MediaTrackerScreen(
     state: LifeLedgerUiState,
     onUpsert: (MediaItem) -> Unit,
     onIncrementEpisode: (MediaItem, Int) -> Unit,
-    onDelete: (MediaItem) -> Unit
+    onDelete: (MediaItem) -> Unit,
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var statusFilter by remember { mutableStateOf("ALL") }
     var editingItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -183,6 +189,22 @@ fun MediaTrackerScreen(
                             IconButton(onClick = { onIncrementEpisode(item, 1) }) {
                                 Icon(Icons.Filled.Add, contentDescription = "Increase")
                             }
+                            PinToggleIconButton(
+                                isPinned = "media:${item.id}" in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = "media:${item.id}",
+                                            kind = "MEDIA",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "MEDIA",
+                                            targetId = item.id,
+                                            title = item.title,
+                                            subtitle = "${item.mediaType} • ${item.completedEpisodes}/${item.totalEpisodes}"
+                                        )
+                                    )
+                                }
+                            )
                             IconButton(onClick = { editingItem = item; showDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                             }
@@ -216,6 +238,22 @@ fun MediaTrackerScreen(
                                     )
                                 }
                                 Row {
+                                    PinToggleIconButton(
+                                        isPinned = "media:${item.id}" in pinnedKeys,
+                                        onToggle = {
+                                            onTogglePin(
+                                                PinnedItem(
+                                                    key = "media:${item.id}",
+                                                    kind = "MEDIA",
+                                                    targetTab = "TRACKERS",
+                                                    trackerRoute = "MEDIA",
+                                                    targetId = item.id,
+                                                    title = item.title,
+                                                    subtitle = "${item.mediaType} • ${item.completedEpisodes}/${item.totalEpisodes}"
+                                                )
+                                            )
+                                        }
+                                    )
                                     IconButton(onClick = { editingItem = item; showDialog = true }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                                     }

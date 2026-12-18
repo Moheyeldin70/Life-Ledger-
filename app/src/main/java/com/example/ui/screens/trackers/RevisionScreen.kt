@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.example.data.model.PinnedItem
 import com.example.data.model.RevisionBlock
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
@@ -55,6 +56,7 @@ import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -72,9 +74,13 @@ fun RevisionScreen(
     onUpsert: (RevisionBlock) -> Unit,
     onToggle: (RevisionBlock) -> Unit,
     onDelete: (RevisionBlock) -> Unit,
-    onLoadTemplate: () -> Unit = {}
+    onLoadTemplate: () -> Unit = {},
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     val userSubjects = remember(state.revisionBlocks) {
         state.revisionBlocks.map { it.subject.trim() }.filter { it.isNotBlank() }.distinct()
@@ -234,6 +240,22 @@ fun RevisionScreen(
                                 }
                                 if (block.notes.isNotBlank()) Text(block.notes, style = MaterialTheme.typography.bodySmall)
                             }
+                            PinToggleIconButton(
+                                isPinned = "revision:${block.id}" in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = "revision:${block.id}",
+                                            kind = "REVISION",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "REVISION",
+                                            targetId = block.id,
+                                            title = listOf(block.subject, block.topic).filter { it.isNotBlank() }.joinToString(": "),
+                                            subtitle = listOf(block.dayLabel, block.date).filter { it.isNotBlank() }.joinToString(" ")
+                                        )
+                                    )
+                                }
+                            )
                             IconButton(onClick = { editingBlock = block; showDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                             }

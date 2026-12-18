@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridView
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -89,6 +92,7 @@ import com.example.i18n.LocalAppStrings
 import com.example.i18n.stringsFor
 import com.example.ui.components.LocalConfirmBeforeDelete
 import com.example.ui.components.LocalUiDensity
+import com.example.ui.screens.AiScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ProductivityScreen
 import com.example.ui.screens.ReportsScreen
@@ -105,7 +109,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class AppTab { HOME, TASKS, TRACKERS, REPORTS, SETTINGS }
+enum class AppTab { HOME, AI, TASKS, TRACKERS, REPORTS, SETTINGS }
 
 private data class NavItemSpec(
     val tab: AppTab,
@@ -260,12 +264,15 @@ private fun MainWorkspaceScreen(
     onSignOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val aiBriefState by viewModel.aiBriefState.collectAsStateWithLifecycle()
+    val aiChatState by viewModel.aiChatState.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
 
     var currentTab by remember(state.settings.activeUserUid) {
         mutableStateOf(
             when (initialStartTab) {
                 StartTab.HOME -> AppTab.HOME
+                StartTab.AI -> AppTab.AI
                 StartTab.TASKS -> AppTab.TASKS
                 StartTab.TRACKERS -> AppTab.TRACKERS
                 StartTab.REPORTS -> AppTab.REPORTS
@@ -274,6 +281,7 @@ private fun MainWorkspaceScreen(
     }
     var activeTracker by remember { mutableStateOf(TrackerRoute.HUB) }
     var selectedCustomTableId by remember { mutableStateOf<String?>(null) }
+    var pendingAiPrompt by remember { mutableStateOf("") }
     var quickAddTask by remember { mutableStateOf(false) }
     var quickAddExpense by remember { mutableStateOf(false) }
     var quickAddFitness by remember { mutableStateOf(false) }
@@ -299,13 +307,16 @@ private fun MainWorkspaceScreen(
         }
     }
 
-    val navItems = listOf(
-        NavItemSpec(AppTab.HOME, strings.navHome, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-        NavItemSpec(AppTab.TASKS, strings.navTasks, Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
-        NavItemSpec(AppTab.TRACKERS, strings.navTrackers, Icons.Filled.GridView, Icons.Outlined.GridView),
-        NavItemSpec(AppTab.REPORTS, strings.navReports, Icons.Filled.Assessment, Icons.Outlined.Assessment),
-        NavItemSpec(AppTab.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    val customTabNames = state.settings.navTabNames()
+    val navSpecsByKey = mapOf(
+        "HOME" to NavItemSpec(AppTab.HOME, customTabNames["HOME"] ?: strings.navHome, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+        "AI" to NavItemSpec(AppTab.AI, customTabNames["AI"] ?: strings.navAi, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+        "TASKS" to NavItemSpec(AppTab.TASKS, customTabNames["TASKS"] ?: strings.navTasks, Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
+        "TRACKERS" to NavItemSpec(AppTab.TRACKERS, customTabNames["TRACKERS"] ?: strings.navTrackers, Icons.Filled.GridView, Icons.Outlined.GridView),
+        "REPORTS" to NavItemSpec(AppTab.REPORTS, customTabNames["REPORTS"] ?: strings.navReports, Icons.Filled.Assessment, Icons.Outlined.Assessment),
+        "SETTINGS" to NavItemSpec(AppTab.SETTINGS, customTabNames["SETTINGS"] ?: strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
     )
+    val navItems = state.settings.orderedNavTabs().mapNotNull { navSpecsByKey[it] }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
@@ -385,7 +396,7 @@ private fun MainWorkspaceScreen(
                                                 contentDescription = item.label
                                             )
                                         },
-                                        text = { Text(item.label, maxLines = 1) },
+                                        text = { Text(item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                                     )
                                 }
@@ -409,7 +420,7 @@ private fun MainWorkspaceScreen(
                                                 contentDescription = item.label
                                             )
                                         },
-                                        text = { Text(item.label, maxLines = 1) },
+                                        text = { Text(item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                                     )
                                 }
@@ -435,7 +446,7 @@ private fun MainWorkspaceScreen(
                                         contentDescription = item.label
                                     )
                                 },
-                                label = { Text(item.label, maxLines = 1) },
+                                label = { Text(item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                             )
                         }
@@ -472,7 +483,7 @@ private fun MainWorkspaceScreen(
                                             contentDescription = item.label
                                         )
                                     },
-                                    label = { Text(item.label, maxLines = 1) },
+                                    label = { Text(item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                     modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                                 )
                             }
@@ -489,7 +500,11 @@ private fun MainWorkspaceScreen(
                                 when (currentTab) {
                                     AppTab.HOME -> DashboardScreen(
                                         state = state,
+                                        aiBriefState = aiBriefState,
                                         isWideScreen = isWide,
+                                        onAutoLoadAiBrief = viewModel::ensureInitialAiBrief,
+                                        onRefreshAiBrief = viewModel::generateAiBrief,
+                                        onOpenAiTab = { currentTab = AppTab.AI },
                                         onQuickAddTask = {
                                             quickAddTask = true
                                             currentTab = AppTab.TASKS
@@ -506,9 +521,10 @@ private fun MainWorkspaceScreen(
                                         },
                                         onQuickCheckInHabit = { viewModel.markCleanToday("") },
                                         onNavigateReports = { currentTab = AppTab.REPORTS },
-                                        onOpenTracker = { route ->
+                                         onOpenTracker = { route ->
                                             when (route) {
                                                 "tasks" -> currentTab = AppTab.TASKS
+                                                "goals" -> { activeTracker = TrackerRoute.GOALS; currentTab = AppTab.TRACKERS }
                                                 "japan" -> { activeTracker = TrackerRoute.JAPAN; currentTab = AppTab.TRACKERS }
                                                 "budget" -> { activeTracker = TrackerRoute.BUDGET; currentTab = AppTab.TRACKERS }
                                                 "fitness" -> { activeTracker = TrackerRoute.FITNESS; currentTab = AppTab.TRACKERS }
@@ -517,8 +533,76 @@ private fun MainWorkspaceScreen(
                                                 "media" -> { activeTracker = TrackerRoute.MEDIA; currentTab = AppTab.TRACKERS }
                                             }
                                         },
+                                        onOpenPinnedItem = { pin ->
+                                            if (pin.kind == "AI_PROMPT" && pin.targetId.isNotBlank()) {
+                                                pendingAiPrompt = pin.targetId
+                                                currentTab = AppTab.AI
+                                            } else {
+                                                val targetTab = AppTab.entries.firstOrNull { it.name == pin.targetTab } ?: AppTab.HOME
+                                                currentTab = targetTab
+                                                if (targetTab == AppTab.TRACKERS) {
+                                                    val route = TrackerRoute.entries.firstOrNull { it.name == pin.trackerRoute } ?: TrackerRoute.HUB
+                                                    if (route == TrackerRoute.CUSTOM) {
+                                                        selectedCustomTableId = pin.targetId.ifBlank { selectedCustomTableId }
+                                                    }
+                                                    activeTracker = route
+                                                }
+                                            }
+                                        },
+                                        onTogglePin = viewModel::togglePin,
+                                        onMovePinnedItem = viewModel::movePinnedItem,
+                                        onRenamePinnedItem = viewModel::renamePinnedItem,
                                         onToggleTodo = viewModel::toggleTodo,
-                                        onToggleRevision = viewModel::toggleRevisionBlock
+                                        onTogglePlannerBlock = viewModel::togglePlannerBlock,
+                                        onToggleRevision = viewModel::toggleRevisionBlock,
+                                        onOpenTimelineTarget = { ev ->
+                                            val targetTab = AppTab.entries.firstOrNull { it.name == ev.targetTab } ?: AppTab.HOME
+                                            currentTab = targetTab
+                                            if (targetTab == AppTab.TRACKERS) {
+                                                val route = TrackerRoute.entries.firstOrNull { it.name == ev.trackerRoute } ?: TrackerRoute.HUB
+                                                if (route == TrackerRoute.CUSTOM && ev.targetId.isNotBlank()) {
+                                                    selectedCustomTableId = ev.targetId
+                                                }
+                                                activeTracker = route
+                                            }
+                                        },
+                                        onUpdateRangeFilter = viewModel::setRangeFilter,
+                                        onUpdateShowHero = viewModel::setShowDashboardHero,
+                                        onUpdateShowPinned = viewModel::setShowDashboardPinned,
+                                        onUpdateShowAiBrief = viewModel::setShowDashboardAiBrief,
+                                        onUpdateShowQuickActions = viewModel::setShowDashboardQuickActions,
+                                        onUpdateShowKpis = viewModel::setShowDashboardKpis,
+                                        onUpdateShowCashflow = viewModel::setShowDashboardCashflowChart,
+                                        onUpdateShowGoals = viewModel::setShowDashboardGoals,
+                                        onUpdateShowDeadlines = viewModel::setShowDashboardDeadlines,
+                                        onUpdateShowMilestones = viewModel::setShowDashboardMilestones,
+                                        onUpdateShowTodaysTasks = viewModel::setShowDashboardTodaysTasks,
+                                        onUpdateShowTodaysStudy = viewModel::setShowDashboardTodaysStudy,
+                                        onUpdateShowRecentActivity = viewModel::setShowDashboardRecentActivity,
+                                        onUpdateHomeLayoutPreset = viewModel::setHomeLayoutPreset,
+                                        onMoveHomeSection = viewModel::moveHomeSection,
+                                        onRenameHomeSection = viewModel::renameHomeSection,
+                                        onUpdateKpiColumns = viewModel::setDashboardKpiColumns,
+                                        onUpdateHomeTagline = viewModel::setDashboardGreetingTagline,
+                                        onResetHomeCustomization = viewModel::resetHomeCustomization
+                                    )
+
+                                    AppTab.AI -> AiScreen(
+                                        state = state,
+                                        chatState = aiChatState,
+                                        initialPromptText = pendingAiPrompt,
+                                        onConsumedInitialPrompt = { pendingAiPrompt = "" },
+                                        onSendMessage = viewModel::sendAiChatMessage,
+                                        onToggleIncludeContext = viewModel::setAiIncludeWorkspaceContext,
+                                        onClearChat = viewModel::clearAiChat,
+                                        onRetryLastPrompt = viewModel::retryLastAiChatPrompt,
+                                        onSavePrompt = viewModel::saveAiPrompt,
+                                        onRenamePrompt = viewModel::renameAiPrompt,
+                                        onDeletePrompt = viewModel::deleteAiPrompt,
+                                        onTogglePin = viewModel::togglePin,
+                                        onSetAiPermission = viewModel::setAiModulePermission,
+                                        onApproveProposal = viewModel::approveAiProposal,
+                                        onDismissProposal = viewModel::dismissAiProposal
                                     )
 
                                     AppTab.TASKS -> ProductivityScreen(
@@ -527,10 +611,36 @@ private fun MainWorkspaceScreen(
                                         onConsumedInitialDialog = { quickAddTask = false },
                                         onUpsertTodo = viewModel::upsertTodo,
                                         onToggleTodo = viewModel::toggleTodo,
+                                        onToggleTodoSubtask = viewModel::toggleTodoSubtask,
+                                        onDuplicateTodo = viewModel::duplicateTodo,
+                                        onMoveTodoOrder = viewModel::moveTodoOrder,
+                                        onClearCompletedTodos = viewModel::clearCompletedTodos,
                                         onDeleteTodo = viewModel::deleteTodo,
                                         onUpsertPlannerBlock = viewModel::upsertPlannerBlock,
                                         onTogglePlannerBlock = viewModel::togglePlannerBlock,
-                                        onDeletePlannerBlock = viewModel::deletePlannerBlock
+                                        onDuplicatePlannerBlock = viewModel::duplicatePlannerBlock,
+                                        onMovePlannerOrder = viewModel::movePlannerOrder,
+                                        onClearCompletedPlannerBlocks = viewModel::clearCompletedPlannerBlocks,
+                                        onDeletePlannerBlock = viewModel::deletePlannerBlock,
+                                        onTogglePin = viewModel::togglePin,
+                                        onSetTodoSortMode = viewModel::setTodoSortMode,
+                                        onSetTodoGroupMode = viewModel::setTodoGroupMode,
+                                        onSetTodoViewStyle = viewModel::setTodoViewStyle,
+                                        onSetTodoShowCompleted = viewModel::setTodoShowCompleted,
+                                        onSetPlannerSortMode = viewModel::setPlannerSortMode,
+                                        onSetPlannerViewStyle = viewModel::setPlannerViewStyle,
+                                        onSetPlannerShowCompleted = viewModel::setPlannerShowCompleted,
+                                        onAddTodoCategory = viewModel::addTodoCategory,
+                                        onRenameTodoCategory = viewModel::renameTodoCategory,
+                                        onDeleteTodoCategory = viewModel::deleteTodoCategory,
+                                        onMoveTodoCategory = viewModel::moveTodoCategory,
+                                        onAddPlannerTag = viewModel::addPlannerTag,
+                                        onRenamePlannerTag = viewModel::renamePlannerTag,
+                                        onDeletePlannerTag = viewModel::deletePlannerTag,
+                                        onAddPlannerViewType = viewModel::addPlannerViewType,
+                                        onRenamePlannerViewType = viewModel::renamePlannerViewType,
+                                        onDeletePlannerViewType = viewModel::deletePlannerViewType,
+                                        onResetProductivityCustomization = viewModel::resetProductivityCustomization
                                     )
 
                                     AppTab.TRACKERS -> TrackersHubScreen(
@@ -557,7 +667,9 @@ private fun MainWorkspaceScreen(
                                     AppTab.REPORTS -> ReportsScreen(
                                         state = state,
                                         onGenerateReport = viewModel::generatePdfReport,
-                                        onDeleteReport = viewModel::deleteGeneratedReport
+                                        onDeleteReport = viewModel::deleteGeneratedReport,
+                                        onTogglePin = viewModel::togglePin,
+                                        onRenameReport = viewModel::renameReport
                                     )
 
                                     AppTab.SETTINGS -> SettingsScreen(
@@ -572,9 +684,24 @@ private fun MainWorkspaceScreen(
                                         onUpdateStartTab = viewModel::setStartTab,
                                         onUpdateShowTopBarLangToggle = viewModel::setShowTopBarLangToggle,
                                         onUpdateShowTopBarThemeToggle = viewModel::setShowTopBarThemeToggle,
+                                        onUpdateShowDashboardHero = viewModel::setShowDashboardHero,
+                                        onUpdateShowDashboardPinned = viewModel::setShowDashboardPinned,
+                                        onUpdateShowDashboardAiBrief = viewModel::setShowDashboardAiBrief,
                                         onUpdateShowDashboardQuickActions = viewModel::setShowDashboardQuickActions,
                                         onUpdateShowDashboardKpis = viewModel::setShowDashboardKpis,
                                         onUpdateShowDashboardCashflowChart = viewModel::setShowDashboardCashflowChart,
+                                        onUpdateShowDashboardGoals = viewModel::setShowDashboardGoals,
+                                        onUpdateShowDashboardDeadlines = viewModel::setShowDashboardDeadlines,
+                                        onUpdateShowDashboardMilestones = viewModel::setShowDashboardMilestones,
+                                        onUpdateShowDashboardTodaysTasks = viewModel::setShowDashboardTodaysTasks,
+                                        onUpdateShowDashboardTodaysStudy = viewModel::setShowDashboardTodaysStudy,
+                                        onUpdateShowDashboardRecentActivity = viewModel::setShowDashboardRecentActivity,
+                                        onUpdateHomeLayoutPreset = viewModel::setHomeLayoutPreset,
+                                        onUpdateDashboardKpiColumns = viewModel::setDashboardKpiColumns,
+                                        onUpdateDashboardTagline = viewModel::setDashboardGreetingTagline,
+                                        onMoveNavTab = viewModel::moveNavTab,
+                                        onRenameNavTab = viewModel::renameNavTab,
+                                        onResetOrganization = viewModel::resetOrganizationCustomization,
                                         onResetAppearance = viewModel::resetCustomizationToDefaults,
                                         onUpdateHabitPin = viewModel::setHabitPinCode,
                                         onUpdateHabitDiscreteMode = viewModel::setHabitDiscreteMode,
@@ -592,7 +719,19 @@ private fun MainWorkspaceScreen(
                                         onSyncNow = viewModel::syncNow,
                                         onBuildJsonExport = viewModel::buildJsonExport,
                                         onBuildCsvExport = viewModel::buildCsvExport,
-                                        onImportJson = viewModel::importJsonBackup
+                                        onImportJson = viewModel::importJsonBackup,
+                                        onSetAiPermission = viewModel::setAiModulePermission,
+                                        onSetAutoBackupEnabled = viewModel::setAutoBackupEnabled,
+                                        onCreateAutoBackupNow = { viewModel.createAutoBackupNow("manual") },
+                                        onRestoreAutoBackup = viewModel::restoreAutoBackup,
+                                        onBuildEncryptedBackup = viewModel::buildEncryptedBackup,
+                                        onImportEncryptedBackup = viewModel::importEncryptedBackup,
+                                        onImportCsv = viewModel::importCsvRecords,
+                                        onRunIntegrityCheck = viewModel::runIntegrityCheck,
+                                        onRepairIntegrityIssues = viewModel::repairIntegrityIssues,
+                                        onRestoreTrashItem = viewModel::restoreTrashItem,
+                                        onDeleteTrashItem = viewModel::permanentlyDeleteTrashItem,
+                                        onEmptyTrash = viewModel::emptyTrash
                                     )
                                 }
                             }
@@ -616,7 +755,7 @@ private fun MainWorkspaceScreen(
                                             contentDescription = item.label
                                         )
                                     },
-                                    label = { Text(item.label, maxLines = 1) },
+                                    label = { Text(item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                     modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                                 )
                             }

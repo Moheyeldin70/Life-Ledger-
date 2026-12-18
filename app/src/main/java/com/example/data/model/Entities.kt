@@ -197,3 +197,62 @@ data class CustomTrackerRow(
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "goals")
+data class Goal(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val description: String = "",
+    val category: String = "Personal",
+    val targetValue: Double = 100.0,
+    val currentValue: Double = 0.0,
+    val unit: String = "%",
+    val deadline: String = "",           // yyyy-MM-dd
+    val linkedTodoCategory: String = "",
+    val linkedTrackerId: String = "",
+    val isCompleted: Boolean = false,
+    val accentColorHex: Long = 0xFFF97316,
+    val sortOrder: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val progressRatio: Float
+        get() = if (targetValue <= 0.0) {
+            if (isCompleted) 1f else 0f
+        } else {
+            (currentValue / targetValue).toFloat().coerceIn(0f, 1f)
+        }
+}
+
+@Entity(tableName = "goal_milestones")
+data class GoalMilestone(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val goalId: String,
+    val title: String,
+    val targetThreshold: Double = 0.0,
+    val isCompleted: Boolean = false,
+    val completedAt: Long? = null,
+    val sortOrder: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "goal_progress_logs")
+data class GoalProgressLog(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val goalId: String,
+    val date: String,                  // yyyy-MM-dd
+    val valueDelta: Double = 0.0,
+    val totalAfter: Double = 0.0,
+    val note: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "trash_items")
+data class TrashItem(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val entityType: String,            // TODO, PLANNER, JAPAN, CASHFLOW, BUDGET_RULE, FITNESS, TUTORING, REVISION, HABIT, MEDIA, CUSTOM_TABLE, CUSTOM_ROW, GOAL
+    val entityId: String,
+    val title: String,
+    val payloadJson: String,
+    val deletedAt: Long = System.currentTimeMillis()
+)
+

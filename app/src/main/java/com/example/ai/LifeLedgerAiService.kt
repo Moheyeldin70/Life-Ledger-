@@ -1,0 +1,347 @@
+package com.example.ai
+
+import com.example.data.prefs.AiModulePermissions
+import com.example.data.prefs.AppLanguage
+import com.example.domain.LifeIntelligenceEngine
+import com.example.ui.LifeLedgerUiState
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class AiChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val timestampMillis: Long = System.currentTimeMillis()
+)
+
+data class AiActionProposal(
+    val id: String = UUID.randomUUID().toString(),
+    val actionType: String, // ADD_TODO, ADD_CASHFLOW, ADD_GOAL, ADD_FITNESS, ADD_REVISION
+    val title: String,
+    val summary: String,
+    val category: String = "Personal",
+    val amount: Double = 0.0,
+    val entryType: String = "EXPENSE",
+    val date: String = "",
+    val targetValue: Double = 100.0,
+    val unit: String = "%",
+    val weightKg: Double = 0.0,
+    val subject: String = "",
+    val durationMinutes: Int = 60
+)
+
+sealed interface AiBriefUiState {
+    data object Idle : AiBriefUiState
+    data object Loading : AiBriefUiState
+    data class Streaming(val partialText: String) : AiBriefUiState
+    data class Success(val text: String, val generatedAtMillis: Long = System.currentTimeMillis()) : AiBriefUiState
+    data class Error(val message: String) : AiBriefUiState
+}
+
+class LifeLedgerAiService {
+
+    companion object {
+        private const val PRIMARY_MODEL = "gemini-4-hydrogen"
+        private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private val PROPOSAL_REGEX = Regex("\\[ACTION_PROPOSAL]\\s*(\\{[\\s\\S]*?\\})\\s*\\[/ACTION_PROPOSAL]")
+
+        fun parseActionProposal(rawText: String): Pair<String, AiActionProposal?> {
+            val match = PROPOSAL_REGEX.find(rawText) ?: return rawText.trim() to null
+            val cleanText = rawText.replace(match.value, "").trim()
+            val proposal = runCatching {
+                val obj = JSONObject(match.groupValues[1])
+                val actionType = obj.optString("actionType", "").uppercase(Locale.US)
+                if (actionType !in listOf("ADD_TODO", "ADD_CASHFLOW", "ADD_GOAL", "ADD_FITNESS", "ADD_REVISION")) {
+                    return@runCatching null
+                }
+                val title = obj.optString("title").trim().ifBlank { "Item" }
+                AiActionProposal(
+                    actionType = actionType,
+                    title = title,
+                    summary = obj.optString("summary", title),
+                    category = obj.optString("category", "Personal"),
+                    amount = obj.optDouble("amount", 0.0),
+                    entryType = obj.optString("entryType", "EXPENSE").uppercase(Locale.US),
+                    date = obj.optString("date", ""),
+                    targetValue = obj.optDouble("targetValue", 100.0),
+                    unit = obj.optString("unit", "%"),
+                    weightKg = obj.optDouble("weightKg", 0.0),
+                    subject = obj.optString("subject", title),
+                    durationMinutes = obj.optInt("durationMinutes", 60).coerceAtLeast(10)
+                )
+            }.getOrNull()
+            return cleanText to proposal
+        }
+    }
+
+    private val systemPrompt: Content by lazy {
+        content {
+            text(
+                "You are LifeLedger's personal intelligence assistant across productivity, finance, goals, study, fitness, and habits. " +
+                    "Be concise, practical, accurate, and transparent. Base every answer strictly on the provided metrics; never fabricate statistics or state numbers for hidden/denied modules. " +
+                    "Always respond in the exact language requested by the user's workspace settings (never Romaji for Japanese, never Pinyin for Chinese). " +
+                    "If the user asks to log, add, or create a record (a task, expense/income, goal, weight entry, or study revision block), NEVER claim it is already saved; instead include ONE valid JSON proposal at the very end wrapped inside [ACTION_PROPOSAL]...[/ACTION_PROPOSAL] with fields: " +
+                    "actionType (ADD_TODO|ADD_CASHFLOW|ADD_GOAL|ADD_FITNESS|ADD_REVISION), title, summary, category, amount, entryType (INCOME|EXPENSE), date (yyyy-MM-dd), targetValue, unit, weightKg, subject, durationMinutes."
+            )
+        }
+    }
+
+    private val primaryModel: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = generationConfig {
+                temperature = 0.5f
+                maxOutputTokens = 1280
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val fallbackModel: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = generationConfig {
+                temperature = 0.5f
+                maxOutputTokens = 1280
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = systemPrompt
+        )
+    }
+
+    fun streamDailyBrief(state: LifeLedgerUiState): Flow<String> = flow {
+        val langName = languageDirective(state.settings.language)
+        val contextSummary = buildWorkspaceContextSummary(state, state.settings.aiPermissions)
+        val prompt = buildString {
+            appendLine("Generate a crisp, actionable 'Daily Brief' in $langName for the user.")
+            appendLine("Include:")
+            appendLine("1) Top 2-3 priorities for today (tasks, goals, revision, or tutoring) using only permitted modules.")
+            appendLine("2) Quick financial, fitness, or streak pulse if permitted.")
+            appendLine("3) One short motivating suggestion grounded in their real numbers.")
+            appendLine("Keep it under 160 words. Do not output any [ACTION_PROPOSAL] block for a brief.")
+            appendLine()
+            appendLine("Workspace Snapshot:")
+            appendLine(contextSummary)
+        }
+        streamWithFailover(
+            primaryBlock = { primaryModel.generateContentStream(prompt) },
+            fallbackBlock = { fallbackModel.generateContentStream(prompt) },
+            collector = { chunk -> emit(chunk) }
+        )
+    }
+
+    fun streamChatReply(
+        history: List<AiChatMessage>,
+        userPrompt: String,
+        state: LifeLedgerUiState,
+        includeWorkspaceContext: Boolean
+    ): Flow<String> = flow {
+        val langName = languageDirective(state.settings.language)
+        val pastTurns = history.filter { it.text.isNotBlank() }.takeLast(12).map { msg ->
+            content(role = if (msg.isUser) "user" else "model") {
+                text(msg.text)
+            }
+        }
+        val contextualUserMessage = buildString {
+            appendLine("[Respond in $langName]")
+            if (includeWorkspaceContext) {
+                appendLine("[Live Permitted Workspace Metrics]")
+                appendLine(buildWorkspaceContextSummary(state, state.settings.aiPermissions))
+                appendLine()
+            }
+            append(userPrompt.trim())
+        }
+
+        streamWithFailover(
+            primaryBlock = { primaryModel.startChat(history = pastTurns).sendMessageStream(contextualUserMessage) },
+            fallbackBlock = { fallbackModel.startChat(history = pastTurns).sendMessageStream(contextualUserMessage) },
+            collector = { chunk -> emit(chunk) }
+        )
+    }
+
+    private suspend fun streamWithFailover(
+        primaryBlock: () -> Flow<com.google.firebase.ai.type.GenerateContentResponse>,
+        fallbackBlock: () -> Flow<com.google.firebase.ai.type.GenerateContentResponse>,
+        collector: suspend (String) -> Unit
+    ) {
+        val accumulated = StringBuilder()
+        try {
+            withTimeout(PRIMARY_TIMEOUT_MS) {
+                primaryBlock().collect { resp ->
+                    val piece = resp.text.orEmpty()
+                    if (piece.isNotEmpty()) {
+                        accumulated.append(piece)
+                        collector(accumulated.toString())
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            if (accumulated.isNotEmpty() || !isTransientFailure(t)) throw t
+
+            val fallbackAccumulated = StringBuilder()
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                fallbackBlock().collect { resp ->
+                    val piece = resp.text.orEmpty()
+                    if (piece.isNotEmpty()) {
+                        fallbackAccumulated.append(piece)
+                        collector(fallbackAccumulated.toString())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isTransientFailure(t: Throwable): Boolean {
+        if (t is TimeoutCancellationException || t is RequestTimeoutException || t is QuotaExceededException) {
+            return true
+        }
+        if (t is ServerException) {
+            val msg = t.message.orEmpty()
+            if (msg.contains("429") || msg.contains("503") || msg.contains("504") ||
+                msg.contains("UNAVAILABLE", ignoreCase = true) ||
+                msg.contains("DEADLINE_EXCEEDED", ignoreCase = true) ||
+                msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return t.cause?.let { isTransientFailure(it) } ?: false
+    }
+
+    fun buildWorkspaceContextSummary(
+        state: LifeLedgerUiState,
+        permissions: AiModulePermissions = state.settings.aiPermissions
+    ): String {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
+        val userName = state.settings.userName.ifBlank {
+            state.settings.googleAccountName.ifBlank { "User" }
+        }
+        val intel = state.intelligenceSnapshot
+        val openTodos = state.todos.filter { !it.isCompleted }
+        val doneTodos = state.todos.count { it.isCompleted }
+        val todaysTodos = openTodos.filter { it.dueDate.isBlank() || it.dueDate == today }.take(5)
+
+        return buildString {
+            appendLine("- Date: $today | User: $userName | Currency: $cur")
+            if (permissions.allowTasks) {
+                appendLine(
+                    "- Tasks & Productivity: ${openTodos.size} open, $doneTodos completed, " +
+                        "Most productive week=${intel.mostProductiveWeekLabel} (${intel.mostProductiveWeekCount} completions), " +
+                        "This month done=${intel.thisMonthCompletedTasks} vs last month=${intel.prevMonthCompletedTasks}. " +
+                        "Open focus: ${todaysTodos.joinToString(", ") { "${it.title} (${it.priority})" }.ifBlank { "none" }}"
+                )
+            } else {
+                appendLine("- Tasks & Productivity: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowStudy) {
+                val revDone = state.revisionBlocks.count { it.isCompleted }
+                val revTotal = state.revisionBlocks.size
+                val nextRev = state.revisionBlocks.filter { !it.isCompleted }.take(4)
+                appendLine(
+                    "- Study & Tutoring: Revision $revDone/$revTotal (${String.format(Locale.US, "%.1f", intel.revisionHoursCompleted)} hrs done, ${intel.studyActiveDays} active days), " +
+                        "Tutoring=${state.tutoringSessions.size} sessions (${state.conflictingSessionIds.size} conflicts). " +
+                        "Upcoming: ${nextRev.joinToString(", ") { "${it.subject}: ${it.topic} (${it.date})" }.ifBlank { "none" }}"
+                )
+            } else {
+                appendLine("- Study & Tutoring: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowFinance) {
+                val topCats = intel.topSpendingCategories.take(3).joinToString(", ") {
+                    "${it.category}: ${String.format(Locale.US, "%.0f", it.amount)} $cur"
+                }.ifBlank { "none" }
+                appendLine(
+                    "- Finance: This month Income=${String.format(Locale.US, "%.0f", intel.thisMonthIncome)} $cur (prev month ${String.format(Locale.US, "%.0f", intel.prevMonthIncome)}), " +
+                        "This month Expenses=${String.format(Locale.US, "%.0f", intel.thisMonthExpense)} $cur (prev month ${String.format(Locale.US, "%.0f", intel.prevMonthExpense)}), " +
+                        "Range Net=${String.format(Locale.US, "%.0f", intel.netCashflow)} $cur, Top spend: $topCats, " +
+                        "Japan trip=${String.format(Locale.US, "%.0f", state.japanExpenses.sumOf { it.totalYen })} JPY"
+                )
+            } else {
+                appendLine("- Finance: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowFitness) {
+                val latestFit = state.fitnessRecords.firstOrNull()
+                val deltaTxt = intel.weightDeltaKg?.let { " (delta ${String.format(Locale.US, "%+.1f", it)}kg)" } ?: ""
+                appendLine(
+                    "- Fitness: ${
+                        latestFit?.let {
+                            "Weight ${it.weightKg}kg$deltaTxt, BMI ${String.format(Locale.US, "%.1f", it.bmi)}, Target ${state.settings.targetWeightKg}kg"
+                        } ?: "No fitness logs"
+                    }"
+                )
+            } else {
+                appendLine("- Fitness: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowHabits) {
+                if (state.settings.habitDiscreteMode) {
+                    appendLine("- Discipline Streak: ${state.currentStreak} days (best ${state.bestStreak} days) [Discrete privacy mode active]")
+                } else {
+                    appendLine("- Habit Streak: ${state.currentStreak} days (best ${state.bestStreak} days), total logs=${state.habitLogs.size}")
+                }
+            } else {
+                appendLine("- Habits: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowGoals) {
+                val behind = intel.fallingBehindGoals.joinToString(", ") {
+                    "${it.title} (${String.format(Locale.US, "%.0f", it.progressRatio * 100)}%, due ${it.deadline})"
+                }.ifBlank { "none" }
+                appendLine(
+                    "- Goals: ${intel.activeGoalsCount} active, ${intel.completedGoalsCount} completed, avg=${String.format(Locale.US, "%.0f", intel.averageGoalProgressPct)}%. " +
+                        "Falling behind: $behind"
+                )
+            } else {
+                appendLine("- Goals: [Access disabled by user privacy setting]")
+            }
+
+            if (permissions.allowTrackers) {
+                appendLine("- Media & Trackers: ${state.mediaItems.count { it.status == "COMPLETED" }}/${state.mediaItems.size} media | Custom trackers=${state.customTrackerTables.size} (${state.customTrackerRows.size} rows)")
+            } else {
+                appendLine("- Media & Trackers: [Access disabled by user privacy setting]")
+            }
+        }.trim()
+    }
+
+    private fun languageDirective(lang: AppLanguage): String = when (lang) {
+        AppLanguage.EN -> "English"
+        AppLanguage.AR -> "Arabic (العربية)"
+        AppLanguage.JA -> "Japanese using natural Kanji/Kana only (never Romaji)"
+        AppLanguage.FR -> "French (Français)"
+        AppLanguage.ES -> "Spanish (Español)"
+        AppLanguage.DE -> "German (Deutsch)"
+        AppLanguage.TR -> "Turkish (Türkçe)"
+        AppLanguage.ZH -> "Simplified Chinese using Hanzi only (never Pinyin)"
+    }
+}

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -60,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.model.GeneratedReport
+import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.pdf.ReportMode
 import com.example.pdf.ReportPeriod
@@ -68,6 +72,8 @@ import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
+import com.example.ui.components.RenameItemDialog
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.CrimsonError
 import java.io.File
@@ -80,7 +86,9 @@ import java.util.Locale
 fun ReportsScreen(
     state: LifeLedgerUiState,
     onGenerateReport: (ReportPeriod, ReportMode, String) -> Unit,
-    onDeleteReport: (GeneratedReport) -> Unit
+    onDeleteReport: (GeneratedReport) -> Unit,
+    onTogglePin: (PinnedItem) -> Unit = {},
+    onRenameReport: (String, String) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -98,9 +106,51 @@ fun ReportsScreen(
     }
     var refDate by remember { mutableStateOf(today) }
 
+    var archiveQuery by remember { mutableStateOf("") }
+    var archiveFilter by remember { mutableStateOf("ALL") } // ALL, PINNED, DAY, WEEK, MONTH, YEAR
+    var archiveSort by remember { mutableStateOf("NEWEST") } // NEWEST, PINNED, TITLE
+
     var previewingReport by remember { mutableStateOf<GeneratedReport?>(null) }
     var pendingDelete by remember { mutableStateOf<GeneratedReport?>(null) }
     var reportToSave by remember { mutableStateOf<GeneratedReport?>(null) }
+    var renamingReport by remember { mutableStateOf<Pair<GeneratedReport, String>?>(null) }
+
+    val customTitles = state.settings.reportCustomTitles()
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
+
+    val filteredReports = remember(
+        state.generatedReports,
+        archiveQuery,
+        archiveFilter,
+        archiveSort,
+        customTitles,
+        pinnedKeys
+    ) {
+        val q = archiveQuery.trim()
+        val list = state.generatedReports.filter { r ->
+            val title = customTitles[r.id] ?: r.title
+            val matchesFilter = when (archiveFilter) {
+                "PINNED" -> "report:${r.id}" in pinnedKeys
+                "DAY", "WEEK", "MONTH", "YEAR" -> r.periodType.equals(archiveFilter, ignoreCase = true)
+                else -> true
+            }
+            val matchesQuery = q.isBlank() ||
+                title.contains(q, ignoreCase = true) ||
+                r.reportCode.contains(q, ignoreCase = true) ||
+                r.summaryPreview.contains(q, ignoreCase = true)
+            matchesFilter && matchesQuery
+        }
+        when (archiveSort) {
+            "PINNED" -> list.sortedWith(
+                compareByDescending<GeneratedReport> { "report:${it.id}" in pinnedKeys }
+                    .thenByDescending { it.generatedAtMillis }
+            )
+            "TITLE" -> list.sortedBy { (customTitles[it.id] ?: it.title).lowercase() }
+            else -> list.sortedByDescending { it.generatedAtMillis }
+        }
+    }
 
     val savePdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -118,10 +168,11 @@ fun ReportsScreen(
         val file = File(report.filePath)
         if (!file.exists()) return
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val displayTitle = customTitles[report.id] ?: report.title
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "${report.title} (${report.reportCode})")
+            putExtra(Intent.EXTRA_SUBJECT, "$displayTitle (${report.reportCode})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, strings.shareButton))
@@ -203,15 +254,66 @@ fun ReportsScreen(
 
         item {
             Text(strings.reportsArchiveTitle, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = archiveQuery,
+                onValueChange = { archiveQuery = it },
+                placeholder = { Text(strings.searchPlaceholder) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("reports_search_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "ALL" to strings.allFilter,
+                    "PINNED" to strings.pinnedOnlyFilter,
+                    "DAY" to strings.reportPeriodDay,
+                    "WEEK" to strings.reportPeriodWeek,
+                    "MONTH" to strings.reportPeriodMonth,
+                    "YEAR" to strings.reportPeriodYear
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = archiveFilter == key,
+                        onClick = { archiveFilter = key },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("reports_filter_${key.lowercase()}")
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "NEWEST" to strings.sortDueDate,
+                    "PINNED" to strings.sortPinnedFirst,
+                    "TITLE" to strings.sortTitle
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = archiveSort == key,
+                        onClick = { archiveSort = key },
+                        label = { Text(label) }
+                    )
+                }
+            }
         }
 
-        if (state.generatedReports.isEmpty()) {
+        if (filteredReports.isEmpty()) {
             item { EmptyStateCard(strings.noReportsYet, icon = Icons.Filled.PictureAsPdf) }
         } else {
-            items(state.generatedReports, key = { it.id }) { report ->
+            items(filteredReports, key = { it.id }) { report ->
                 val issueFmt = remember(report.generatedAtMillis) {
                     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(report.generatedAtMillis))
                 }
+                val displayTitle = customTitles[report.id] ?: report.title
+                val pinKey = "report:${report.id}"
+                val isPinned = pinKey in pinnedKeys
+
                 SectionCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -229,10 +331,33 @@ fun ReportsScreen(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        Text(issueFmt, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text(issueFmt, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        PinToggleIconButton(
+                            isPinned = isPinned,
+                            onToggle = {
+                                onTogglePin(
+                                    PinnedItem(
+                                        key = pinKey,
+                                        kind = "REPORT",
+                                        targetTab = "REPORTS",
+                                        targetId = report.id,
+                                        title = displayTitle,
+                                        subtitle = "${report.reportCode} • ${report.coveredDateRange}"
+                                    )
+                                )
+                            },
+                            testTag = "pin_report_button_${report.id}"
+                        )
+                        IconButton(
+                            onClick = { renamingReport = report to displayTitle },
+                            modifier = Modifier.testTag("rename_report_button_${report.id}")
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = strings.renameLabel, modifier = Modifier.size(18.dp))
+                        }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(report.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(displayTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("${report.userName} • ${report.coveredDateRange}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (report.summaryPreview.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
@@ -274,6 +399,18 @@ fun ReportsScreen(
                 }
             }
         }
+    }
+
+    renamingReport?.let { (report, currentTitle) ->
+        RenameItemDialog(
+            title = strings.renameLabel,
+            initialValue = currentTitle,
+            onDismiss = { renamingReport = null },
+            onConfirm = { newTitle ->
+                onRenameReport(report.id, newTitle)
+                renamingReport = null
+            }
+        )
     }
 
     previewingReport?.let { report ->

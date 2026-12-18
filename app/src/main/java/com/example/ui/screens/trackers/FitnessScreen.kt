@@ -45,12 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.data.model.FitnessRecord
+import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
@@ -72,9 +74,13 @@ fun FitnessScreen(
     onConsumedInitialDialog: () -> Unit = {},
     onUpsert: (FitnessRecord) -> Unit,
     onDelete: (FitnessRecord) -> Unit,
-    onUpdateTargetWeight: (Double) -> Unit
+    onUpdateTargetWeight: (Double) -> Unit,
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var editingRecord by remember { mutableStateOf<FitnessRecord?>(null) }
     var showDialog by remember { mutableStateOf(openAddMetricInitially) }
@@ -241,6 +247,22 @@ fun FitnessScreen(
                                 )
                                 if (rec.notes.isNotBlank()) Text(rec.notes, style = MaterialTheme.typography.bodySmall)
                             }
+                            PinToggleIconButton(
+                                isPinned = "fitness:${rec.id}" in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = "fitness:${rec.id}",
+                                            kind = "FITNESS",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "FITNESS",
+                                            targetId = rec.id,
+                                            title = "${rec.date} • ${rec.weightKg} kg",
+                                            subtitle = "BMI ${String.format(Locale.US, "%.1f", rec.bmi)}"
+                                        )
+                                    )
+                                }
+                            )
                             IconButton(onClick = { editingRecord = rec; showDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                             }

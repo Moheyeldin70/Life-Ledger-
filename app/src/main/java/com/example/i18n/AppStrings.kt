@@ -3,7 +3,7 @@ package com.example.i18n
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.data.prefs.AppLanguage
 
-data class AppStrings(
+data class AppCoreStrings(
     val appTitle: String,
     val navHome: String,
     val navTasks: String,
@@ -148,7 +148,10 @@ data class AppStrings(
     val habitSourceLabel: String,
     val addCustomTypeLabel: String,
     val manageCustomTypesLabel: String,
-    val customSubjectHint: String,
+    val customSubjectHint: String
+)
+
+data class AppExtraStrings(
     val viewCards: String,
     val viewTable: String,
     val viewGrid: String,
@@ -194,10 +197,354 @@ data class AppStrings(
     val defaultRevisionMinutesLabel: String,
     val defaultReportPeriodLabel: String,
     val defaultReportModeLabel: String,
-    val appearanceResetNotice: String
+    val appearanceResetNotice: String,
+    val navAi: String,
+    val aiBriefTitle: String,
+    val aiBriefSubtitle: String,
+    val aiBriefGenerateButton: String,
+    val aiBriefRefreshButton: String,
+    val aiBriefAskFollowUp: String,
+    val aiBriefLoading: String,
+    val aiBriefEmptyHint: String,
+    val aiAssistantTitle: String,
+    val aiAssistantSubtitle: String,
+    val aiPromptHint: String,
+    val aiSendButton: String,
+    val aiClearChatButton: String,
+    val aiIncludeContextLabel: String,
+    val aiQuickPromptDayPlan: String,
+    val aiQuickPromptBudget: String,
+    val aiQuickPromptStudy: String,
+    val aiQuickPromptHabit: String,
+    val aiRetryButton: String,
+    val customizeHomeButton: String,
+    val customizeHomeTitle: String,
+    val homeLayoutPresetLabel: String,
+    val homePresetBalanced: String,
+    val homePresetFocus: String,
+    val homePresetFinance: String,
+    val homePresetCompact: String,
+    val homeKpiColumnsLabel: String,
+    val homeTaglineLabel: String,
+    val homeTaglinePlaceholder: String,
+    val showDashHeroLabel: String,
+    val showDashAiBriefLabel: String,
+    val showDashTodaysTasksLabel: String,
+    val showDashTodaysStudyLabel: String,
+    val resetHomeLayoutButton: String,
+    val customCurrencyOption: String,
+    val enterCustomCurrencyTitle: String,
+    val pinLabel: String,
+    val unpinLabel: String,
+    val pinnedItemsTitle: String,
+    val pinnedOnlyFilter: String,
+    val noPinnedItemsHint: String,
+    val renameLabel: String,
+    val moveUpLabel: String,
+    val moveDownLabel: String,
+    val sortByLabel: String,
+    val sortCustomOrder: String,
+    val sortPinnedFirst: String,
+    val sortPriority: String,
+    val sortDueDate: String,
+    val sortTitle: String,
+    val sortStatus: String,
+    val groupByLabel: String,
+    val groupNone: String,
+    val groupCategory: String,
+    val groupPriority: String,
+    val groupDate: String,
+    val groupStatus: String,
+    val viewCompactLabel: String,
+    val viewBoardLabel: String,
+    val showCompletedLabel: String,
+    val clearCompletedButton: String,
+    val subtasksLabel: String,
+    val addSubtaskHint: String,
+    val customizeProductivityTitle: String,
+    val manageCategoriesLabel: String,
+    val managePlannerTagsLabel: String,
+    val plannerViewTypesLabel: String,
+    val showDashPinnedLabel: String,
+    val customizeTabsSection: String,
+    val resetOrderButton: String,
+    val savePromptLabel: String,
+    val savedPromptsTitle: String
 )
 
+data class AppStrings(
+    val core: AppCoreStrings,
+    val extra: AppExtraStrings,
+    val os: AppOsStrings = EnglishOsStrings
+) {
+    val appTitle: String get() = core.appTitle
+    val navHome: String get() = core.navHome
+    val navTasks: String get() = core.navTasks
+    val navTrackers: String get() = core.navTrackers
+    val navReports: String get() = core.navReports
+    val navSettings: String get() = core.navSettings
+    val welcomeBack: String get() = core.welcomeBack
+    val offlineFirstBadge: String get() = core.offlineFirstBadge
+    val quickActions: String get() = core.quickActions
+    val addExpense: String get() = core.addExpense
+    val addTask: String get() = core.addTask
+    val logMetric: String get() = core.logMetric
+    val checkInHabit: String get() = core.checkInHabit
+    val exportPdf: String get() = core.exportPdf
+    val todaysFocus: String get() = core.todaysFocus
+    val todaysTasks: String get() = core.todaysTasks
+    val todaysRevision: String get() = core.todaysRevision
+    val todaysTutoring: String get() = core.todaysTutoring
+    val netBalance: String get() = core.netBalance
+    val pendingTasks: String get() = core.pendingTasks
+    val currentWeight: String get() = core.currentWeight
+    val habitStreak: String get() = core.habitStreak
+    val japanTotal: String get() = core.japanTotal
+    val revisionProgress: String get() = core.revisionProgress
+    val mediaCompleted: String get() = core.mediaCompleted
+    val incomeLabel: String get() = core.incomeLabel
+    val expenseLabel: String get() = core.expenseLabel
+    val remainingLabel: String get() = core.remainingLabel
+    val todoManager: String get() = core.todoManager
+    val plannerView: String get() = core.plannerView
+    val dailyView: String get() = core.dailyView
+    val weeklyView: String get() = core.weeklyView
+    val examView: String get() = core.examView
+    val searchPlaceholder: String get() = core.searchPlaceholder
+    val allFilter: String get() = core.allFilter
+    val priorityHigh: String get() = core.priorityHigh
+    val priorityMedium: String get() = core.priorityMedium
+    val priorityLow: String get() = core.priorityLow
+    val addButton: String get() = core.addButton
+    val saveButton: String get() = core.saveButton
+    val cancelButton: String get() = core.cancelButton
+    val deleteButton: String get() = core.deleteButton
+    val editButton: String get() = core.editButton
+    val confirmDelete: String get() = core.confirmDelete
+    val undoLabel: String get() = core.undoLabel
+    val deletedNotice: String get() = core.deletedNotice
+    val trackersTitle: String get() = core.trackersTitle
+    val trackerJapanTitle: String get() = core.trackerJapanTitle
+    val trackerJapanSub: String get() = core.trackerJapanSub
+    val trackerBudgetTitle: String get() = core.trackerBudgetTitle
+    val trackerBudgetSub: String get() = core.trackerBudgetSub
+    val trackerFitnessTitle: String get() = core.trackerFitnessTitle
+    val trackerFitnessSub: String get() = core.trackerFitnessSub
+    val trackerTutoringTitle: String get() = core.trackerTutoringTitle
+    val trackerTutoringSub: String get() = core.trackerTutoringSub
+    val trackerRevisionTitle: String get() = core.trackerRevisionTitle
+    val trackerRevisionSub: String get() = core.trackerRevisionSub
+    val trackerHabitTitle: String get() = core.trackerHabitTitle
+    val trackerHabitSub: String get() = core.trackerHabitSub
+    val trackerMediaTitle: String get() = core.trackerMediaTitle
+    val trackerMediaSub: String get() = core.trackerMediaSub
+    val inJapan: String get() = core.inJapan
+    val inEgypt: String get() = core.inEgypt
+    val grandTotal: String get() = core.grandTotal
+    val exchangeRateLabel: String get() = core.exchangeRateLabel
+    val dayLabel: String get() = core.dayLabel
+    val storeLabel: String get() = core.storeLabel
+    val productLabel: String get() = core.productLabel
+    val qtyLabel: String get() = core.qtyLabel
+    val unitPriceYen: String get() = core.unitPriceYen
+    val budgetSplitterTitle: String get() = core.budgetSplitterTitle
+    val cashflowLedgerTitle: String get() = core.cashflowLedgerTitle
+    val allocationTotalLabel: String get() = core.allocationTotalLabel
+    val bmiLabel: String get() = core.bmiLabel
+    val bodyFatLabel: String get() = core.bodyFatLabel
+    val waterLabel: String get() = core.waterLabel
+    val muscleLabel: String get() = core.muscleLabel
+    val boneLabel: String get() = core.boneLabel
+    val visceralFatLabel: String get() = core.visceralFatLabel
+    val bmrLabel: String get() = core.bmrLabel
+    val targetWeightLabel: String get() = core.targetWeightLabel
+    val normalRangeLabel: String get() = core.normalRangeLabel
+    val freeTimeSlot: String get() = core.freeTimeSlot
+    val conflictDetected: String get() = core.conflictDetected
+    val dayNamesShort: List<String> get() = core.dayNamesShort
+    val cleanDayAction: String get() = core.cleanDayAction
+    val relapseAction: String get() = core.relapseAction
+    val currentStreakLabel: String get() = core.currentStreakLabel
+    val bestStreakLabel: String get() = core.bestStreakLabel
+    val discreteModeLabel: String get() = core.discreteModeLabel
+    val unlockWithPin: String get() = core.unlockWithPin
+    val enterPinPrompt: String get() = core.enterPinPrompt
+    val listViewLabel: String get() = core.listViewLabel
+    val gridViewLabel: String get() = core.gridViewLabel
+    val episodesLabel: String get() = core.episodesLabel
+    val ratingLabel: String get() = core.ratingLabel
+    val reportsHeader: String get() = core.reportsHeader
+    val reportPeriodDay: String get() = core.reportPeriodDay
+    val reportPeriodWeek: String get() = core.reportPeriodWeek
+    val reportPeriodMonth: String get() = core.reportPeriodMonth
+    val reportPeriodYear: String get() = core.reportPeriodYear
+    val reportModeBrief: String get() = core.reportModeBrief
+    val reportModeDetailed: String get() = core.reportModeDetailed
+    val generatePdfButton: String get() = core.generatePdfButton
+    val reportsArchiveTitle: String get() = core.reportsArchiveTitle
+    val previewButton: String get() = core.previewButton
+    val shareButton: String get() = core.shareButton
+    val noReportsYet: String get() = core.noReportsYet
+    val settingsTitle: String get() = core.settingsTitle
+    val profileSection: String get() = core.profileSection
+    val userNameLabel: String get() = core.userNameLabel
+    val languageLabel: String get() = core.languageLabel
+    val themeLabel: String get() = core.themeLabel
+    val themeSystem: String get() = core.themeSystem
+    val themeLight: String get() = core.themeLight
+    val themeDark: String get() = core.themeDark
+    val syncSection: String get() = core.syncSection
+    val signInGoogleButton: String get() = core.signInGoogleButton
+    val signOutButton: String get() = core.signOutButton
+    val syncNowButton: String get() = core.syncNowButton
+    val lastSyncedLabel: String get() = core.lastSyncedLabel
+    val exportJsonButton: String get() = core.exportJsonButton
+    val importJsonButton: String get() = core.importJsonButton
+    val exportCsvButton: String get() = core.exportCsvButton
+    val privacyPinLabel: String get() = core.privacyPinLabel
+    val backLabel: String get() = core.backLabel
+    val notesLabel: String get() = core.notesLabel
+    val emptyStateMessage: String get() = core.emptyStateMessage
+    val authTagline: String get() = core.authTagline
+    val authSubtitle: String get() = core.authSubtitle
+    val addBudgetRuleButton: String get() = core.addBudgetRuleButton
+    val applyStarterSplitButton: String get() = core.applyStarterSplitButton
+    val ruleNameLabel: String get() = core.ruleNameLabel
+    val percentageLabel: String get() = core.percentageLabel
+    val skipSignInButton: String get() = core.skipSignInButton
+    val optionalSyncHint: String get() = core.optionalSyncHint
+    val offlineModeLabel: String get() = core.offlineModeLabel
+    val signInForSyncButton: String get() = core.signInForSyncButton
+    val currencyLabel: String get() = core.currencyLabel
+    val habitTypeLabel: String get() = core.habitTypeLabel
+    val habitTimeLabel: String get() = core.habitTimeLabel
+    val habitSourceLabel: String get() = core.habitSourceLabel
+    val addCustomTypeLabel: String get() = core.addCustomTypeLabel
+    val manageCustomTypesLabel: String get() = core.manageCustomTypesLabel
+    val customSubjectHint: String get() = core.customSubjectHint
+
+    val viewCards: String get() = extra.viewCards
+    val viewTable: String get() = extra.viewTable
+    val viewGrid: String get() = extra.viewGrid
+    val viewSchedule: String get() = extra.viewSchedule
+    val viewChart: String get() = extra.viewChart
+    val addCustomTrackerButton: String get() = extra.addCustomTrackerButton
+    val fromTemplateButton: String get() = extra.fromTemplateButton
+    val duplicateLabel: String get() = extra.duplicateLabel
+    val restoreHiddenTrackers: String get() = extra.restoreHiddenTrackers
+    val loadTemplateButton: String get() = extra.loadTemplateButton
+    val customTrackersSection: String get() = extra.customTrackersSection
+    val builtinTrackersSection: String get() = extra.builtinTrackersSection
+    val addColumnButton: String get() = extra.addColumnButton
+    val addRowButton: String get() = extra.addRowButton
+    val startDateLabel: String get() = extra.startDateLabel
+    val finishDateLabel: String get() = extra.finishDateLabel
+    val customizationSection: String get() = extra.customizationSection
+    val navbarPositionLabel: String get() = extra.navbarPositionLabel
+    val navPosAuto: String get() = extra.navPosAuto
+    val navPosBottom: String get() = extra.navPosBottom
+    val navPosTop: String get() = extra.navPosTop
+    val navPosLeft: String get() = extra.navPosLeft
+    val navPosRight: String get() = extra.navPosRight
+    val accentPaletteLabel: String get() = extra.accentPaletteLabel
+    val uiDensityLabel: String get() = extra.uiDensityLabel
+    val densityCompact: String get() = extra.densityCompact
+    val densityStandard: String get() = extra.densityStandard
+    val densitySpacious: String get() = extra.densitySpacious
+    val cornerStyleLabel: String get() = extra.cornerStyleLabel
+    val cornerSharp: String get() = extra.cornerSharp
+    val cornerRounded: String get() = extra.cornerRounded
+    val cornerPill: String get() = extra.cornerPill
+    val startTabLabel: String get() = extra.startTabLabel
+    val showTopBarLangLabel: String get() = extra.showTopBarLangLabel
+    val showTopBarThemeLabel: String get() = extra.showTopBarThemeLabel
+    val showDashQuickActionsLabel: String get() = extra.showDashQuickActionsLabel
+    val showDashKpisLabel: String get() = extra.showDashKpisLabel
+    val showDashCashflowLabel: String get() = extra.showDashCashflowLabel
+    val resetAppearanceButton: String get() = extra.resetAppearanceButton
+    val workflowSettingsSection: String get() = extra.workflowSettingsSection
+    val confirmBeforeDeleteLabel: String get() = extra.confirmBeforeDeleteLabel
+    val weekStartDayLabel: String get() = extra.weekStartDayLabel
+    val defaultRevisionMinutesLabel: String get() = extra.defaultRevisionMinutesLabel
+    val defaultReportPeriodLabel: String get() = extra.defaultReportPeriodLabel
+    val defaultReportModeLabel: String get() = extra.defaultReportModeLabel
+    val appearanceResetNotice: String get() = extra.appearanceResetNotice
+    val navAi: String get() = extra.navAi
+    val aiBriefTitle: String get() = extra.aiBriefTitle
+    val aiBriefSubtitle: String get() = extra.aiBriefSubtitle
+    val aiBriefGenerateButton: String get() = extra.aiBriefGenerateButton
+    val aiBriefRefreshButton: String get() = extra.aiBriefRefreshButton
+    val aiBriefAskFollowUp: String get() = extra.aiBriefAskFollowUp
+    val aiBriefLoading: String get() = extra.aiBriefLoading
+    val aiBriefEmptyHint: String get() = extra.aiBriefEmptyHint
+    val aiAssistantTitle: String get() = extra.aiAssistantTitle
+    val aiAssistantSubtitle: String get() = extra.aiAssistantSubtitle
+    val aiPromptHint: String get() = extra.aiPromptHint
+    val aiSendButton: String get() = extra.aiSendButton
+    val aiClearChatButton: String get() = extra.aiClearChatButton
+    val aiIncludeContextLabel: String get() = extra.aiIncludeContextLabel
+    val aiQuickPromptDayPlan: String get() = extra.aiQuickPromptDayPlan
+    val aiQuickPromptBudget: String get() = extra.aiQuickPromptBudget
+    val aiQuickPromptStudy: String get() = extra.aiQuickPromptStudy
+    val aiQuickPromptHabit: String get() = extra.aiQuickPromptHabit
+    val aiRetryButton: String get() = extra.aiRetryButton
+    val customizeHomeButton: String get() = extra.customizeHomeButton
+    val customizeHomeTitle: String get() = extra.customizeHomeTitle
+    val homeLayoutPresetLabel: String get() = extra.homeLayoutPresetLabel
+    val homePresetBalanced: String get() = extra.homePresetBalanced
+    val homePresetFocus: String get() = extra.homePresetFocus
+    val homePresetFinance: String get() = extra.homePresetFinance
+    val homePresetCompact: String get() = extra.homePresetCompact
+    val homeKpiColumnsLabel: String get() = extra.homeKpiColumnsLabel
+    val homeTaglineLabel: String get() = extra.homeTaglineLabel
+    val homeTaglinePlaceholder: String get() = extra.homeTaglinePlaceholder
+    val showDashHeroLabel: String get() = extra.showDashHeroLabel
+    val showDashAiBriefLabel: String get() = extra.showDashAiBriefLabel
+    val showDashTodaysTasksLabel: String get() = extra.showDashTodaysTasksLabel
+    val showDashTodaysStudyLabel: String get() = extra.showDashTodaysStudyLabel
+    val resetHomeLayoutButton: String get() = extra.resetHomeLayoutButton
+    val customCurrencyOption: String get() = extra.customCurrencyOption
+    val enterCustomCurrencyTitle: String get() = extra.enterCustomCurrencyTitle
+    val pinLabel: String get() = extra.pinLabel
+    val unpinLabel: String get() = extra.unpinLabel
+    val pinnedItemsTitle: String get() = extra.pinnedItemsTitle
+    val pinnedOnlyFilter: String get() = extra.pinnedOnlyFilter
+    val noPinnedItemsHint: String get() = extra.noPinnedItemsHint
+    val renameLabel: String get() = extra.renameLabel
+    val moveUpLabel: String get() = extra.moveUpLabel
+    val moveDownLabel: String get() = extra.moveDownLabel
+    val sortByLabel: String get() = extra.sortByLabel
+    val sortCustomOrder: String get() = extra.sortCustomOrder
+    val sortPinnedFirst: String get() = extra.sortPinnedFirst
+    val sortPriority: String get() = extra.sortPriority
+    val sortDueDate: String get() = extra.sortDueDate
+    val sortTitle: String get() = extra.sortTitle
+    val sortStatus: String get() = extra.sortStatus
+    val groupByLabel: String get() = extra.groupByLabel
+    val groupNone: String get() = extra.groupNone
+    val groupCategory: String get() = extra.groupCategory
+    val groupPriority: String get() = extra.groupPriority
+    val groupDate: String get() = extra.groupDate
+    val groupStatus: String get() = extra.groupStatus
+    val viewCompactLabel: String get() = extra.viewCompactLabel
+    val viewBoardLabel: String get() = extra.viewBoardLabel
+    val showCompletedLabel: String get() = extra.showCompletedLabel
+    val clearCompletedButton: String get() = extra.clearCompletedButton
+    val subtasksLabel: String get() = extra.subtasksLabel
+    val addSubtaskHint: String get() = extra.addSubtaskHint
+    val customizeProductivityTitle: String get() = extra.customizeProductivityTitle
+    val manageCategoriesLabel: String get() = extra.manageCategoriesLabel
+    val managePlannerTagsLabel: String get() = extra.managePlannerTagsLabel
+    val plannerViewTypesLabel: String get() = extra.plannerViewTypesLabel
+    val showDashPinnedLabel: String get() = extra.showDashPinnedLabel
+    val customizeTabsSection: String get() = extra.customizeTabsSection
+    val resetOrderButton: String get() = extra.resetOrderButton
+    val savePromptLabel: String get() = extra.savePromptLabel
+    val savedPromptsTitle: String get() = extra.savedPromptsTitle
+}
+
 val EnglishStrings = AppStrings(
+    core = AppCoreStrings(
     appTitle = "LifeLedger",
     navHome = "Home",
     navTasks = "Tasks & Plan",
@@ -342,7 +689,9 @@ val EnglishStrings = AppStrings(
     habitSourceLabel = "Website / Source (optional)",
     addCustomTypeLabel = "Add Custom Type",
     manageCustomTypesLabel = "Manage Types",
-    customSubjectHint = "Subject (type any)",
+    customSubjectHint = "Subject (type any)"
+    ),
+    extra = AppExtraStrings(
     viewCards = "Cards",
     viewTable = "Table",
     viewGrid = "Grid",
@@ -388,10 +737,85 @@ val EnglishStrings = AppStrings(
     defaultRevisionMinutesLabel = "Default Revision Duration (min)",
     defaultReportPeriodLabel = "Default Report Period",
     defaultReportModeLabel = "Default Report Mode",
-    appearanceResetNotice = "Layout & appearance reset to defaults"
+    appearanceResetNotice = "Layout & appearance reset to defaults",
+    navAi = "AI",
+    aiBriefTitle = "AI Daily Brief",
+    aiBriefSubtitle = "Live synthesis of your tasks, budget, revision & streak",
+    aiBriefGenerateButton = "Generate Brief",
+    aiBriefRefreshButton = "Refresh Brief",
+    aiBriefAskFollowUp = "Ask in AI Tab",
+    aiBriefLoading = "Analyzing your LifeLedger workspace...",
+    aiBriefEmptyHint = "Tap Generate Brief for a live AI summary of your day.",
+    aiAssistantTitle = "LifeLedger AI",
+    aiAssistantSubtitle = "Personal coach & analyst powered by your live data",
+    aiPromptHint = "Ask about your day, budget, study plan, or habits...",
+    aiSendButton = "Send",
+    aiClearChatButton = "Clear Chat",
+    aiIncludeContextLabel = "Include live workspace metrics",
+    aiQuickPromptDayPlan = "Plan my top priorities for today",
+    aiQuickPromptBudget = "Analyze my spending & net cashflow",
+    aiQuickPromptStudy = "Build a quick study & revision strategy",
+    aiQuickPromptHabit = "Review my streak & wellness consistency",
+    aiRetryButton = "Retry",
+    customizeHomeButton = "Customize Home",
+    customizeHomeTitle = "Customize Home Page",
+    homeLayoutPresetLabel = "Home Section Order",
+    homePresetBalanced = "Balanced",
+    homePresetFocus = "Focus First",
+    homePresetFinance = "Finance First",
+    homePresetCompact = "Compact",
+    homeKpiColumnsLabel = "KPI Grid Columns",
+    homeTaglineLabel = "Custom Home Focus Note",
+    homeTaglinePlaceholder = "e.g. Stay consistent & calm today",
+    showDashHeroLabel = "Show Hero Banner on Home",
+    showDashAiBriefLabel = "Show AI Brief Card on Home",
+    showDashTodaysTasksLabel = "Show Today's Tasks on Home",
+    showDashTodaysStudyLabel = "Show Revision & Tutoring on Home",
+    resetHomeLayoutButton = "Reset Home Layout",
+    customCurrencyOption = "Custom...",
+    enterCustomCurrencyTitle = "Custom Currency Code",
+    pinLabel = "Pin",
+    unpinLabel = "Unpin",
+    pinnedItemsTitle = "Pinned Workspace",
+    pinnedOnlyFilter = "Pinned Only",
+    noPinnedItemsHint = "Pin tasks, trackers, reports, or prompts from any tab for quick access.",
+    renameLabel = "Rename",
+    moveUpLabel = "Move Up",
+    moveDownLabel = "Move Down",
+    sortByLabel = "Sort",
+    sortCustomOrder = "Custom Order",
+    sortPinnedFirst = "Pinned First",
+    sortPriority = "Priority",
+    sortDueDate = "Due Date",
+    sortTitle = "Title",
+    sortStatus = "Incomplete First",
+    groupByLabel = "Group",
+    groupNone = "No Group",
+    groupCategory = "Category",
+    groupPriority = "Priority",
+    groupDate = "Date",
+    groupStatus = "Status",
+    viewCompactLabel = "Compact",
+    viewBoardLabel = "Board",
+    showCompletedLabel = "Show Completed",
+    clearCompletedButton = "Clear Completed",
+    subtasksLabel = "Subtasks",
+    addSubtaskHint = "Add subtask...",
+    customizeProductivityTitle = "Customize Tasks & Planner",
+    manageCategoriesLabel = "Task Categories",
+    managePlannerTagsLabel = "Planner Tags / Subjects",
+    plannerViewTypesLabel = "Planner Views",
+    showDashPinnedLabel = "Show Pinned Workspace on Home",
+    customizeTabsSection = "Navigation Tabs Order & Names",
+    resetOrderButton = "Reset Order & Names",
+    savePromptLabel = "Save Prompt",
+    savedPromptsTitle = "Saved & Pinned Prompts"
+    ),
+    os = EnglishOsStrings
 )
 
 val ArabicStrings = AppStrings(
+    core = AppCoreStrings(
     appTitle = "دفتر الحياة",
     navHome = "الرئيسية",
     navTasks = "المهام والتخطيط",
@@ -536,7 +960,9 @@ val ArabicStrings = AppStrings(
     habitSourceLabel = "الموقع / المصدر (اختياري)",
     addCustomTypeLabel = "إضافة نوع مخصص",
     manageCustomTypesLabel = "إدارة الأنواع",
-    customSubjectHint = "المادة (اكتب أي مادة)",
+    customSubjectHint = "المادة (اكتب أي مادة)"
+    ),
+    extra = AppExtraStrings(
     viewCards = "بطاقات",
     viewTable = "جدول",
     viewGrid = "شبكة",
@@ -582,10 +1008,85 @@ val ArabicStrings = AppStrings(
     defaultRevisionMinutesLabel = "مدة جلسة المراجعة الافتراضية (دقيقة)",
     defaultReportPeriodLabel = "فترة التقرير الافتراضية",
     defaultReportModeLabel = "نمط التقرير الافتراضي",
-    appearanceResetNotice = "تمت استعادة المظهر والتخطيط الافتراضي"
+    appearanceResetNotice = "تمت استعادة المظهر والتخطيط الافتراضي",
+    navAi = "الذكاء",
+    aiBriefTitle = "الموجز الذكي اليومي",
+    aiBriefSubtitle = "ملخص فوري لمهامك وميزانيتك ومذاكرتك وسلسلة التزامك",
+    aiBriefGenerateButton = "توليد الموجز",
+    aiBriefRefreshButton = "تحديث الموجز",
+    aiBriefAskFollowUp = "اسأل في تبويب الذكاء",
+    aiBriefLoading = "جارٍ تحليل بياناتك الحالية...",
+    aiBriefEmptyHint = "اضغط توليد الموجز للحصول على ملخص ذكي ليومك.",
+    aiAssistantTitle = "مساعد دفتر الحياة الذكي",
+    aiAssistantSubtitle = "مدربك ومحللك الشخصي استناداً إلى بياناتك الحية",
+    aiPromptHint = "اسأل عن يومك أو مصاريفك أو جدول المراجعة...",
+    aiSendButton = "إرسال",
+    aiClearChatButton = "مسح المحادثة",
+    aiIncludeContextLabel = "تضمين بيانات مساحة العمل الحية",
+    aiQuickPromptDayPlan = "رتب لي أهم أولويات اليوم",
+    aiQuickPromptBudget = "حلل مصاريفي وصافي الميزانية",
+    aiQuickPromptStudy = "اقترح خطة مراجعة سريعة للمواد المتبقية",
+    aiQuickPromptHabit = "قيّم سلسلة الالتزام واللياقة الحالية",
+    aiRetryButton = "إعادة المحاولة",
+    customizeHomeButton = "تخصيص الرئيسية",
+    customizeHomeTitle = "تخصيص الصفحة الرئيسية",
+    homeLayoutPresetLabel = "ترتيب أقسام الرئيسية",
+    homePresetBalanced = "متوازن",
+    homePresetFocus = "التركيز أولاً",
+    homePresetFinance = "المالية أولاً",
+    homePresetCompact = "موجز مضغوط",
+    homeKpiColumnsLabel = "أعمدة بطاقات المؤشرات",
+    homeTaglineLabel = "رسالة تركيز مخصصة للرئيسية",
+    homeTaglinePlaceholder = "مثال: خطوة ثابتة كل يوم",
+    showDashHeroLabel = "إظهار البطاقة الترحيبية بالرئيسية",
+    showDashAiBriefLabel = "إظهار بطاقة الموجز الذكي بالرئيسية",
+    showDashTodaysTasksLabel = "إظهار مهام اليوم بالرئيسية",
+    showDashTodaysStudyLabel = "إظهار المراجعة والحصص بالرئيسية",
+    resetHomeLayoutButton = "إعادة ضبط تخطيط الرئيسية",
+    customCurrencyOption = "عملة مخصصة...",
+    enterCustomCurrencyTitle = "إدخال رمز العملة",
+    pinLabel = "تثبيت",
+    unpinLabel = "إلغاء التثبيت",
+    pinnedItemsTitle = "المثبتات السريعة",
+    pinnedOnlyFilter = "المثبتة فقط",
+    noPinnedItemsHint = "ثبّت أي مهمة أو متابعة أو تقرير أو أمر ذكي من أي تبويب للوصول الفوري.",
+    renameLabel = "إعادة تسمية",
+    moveUpLabel = "تحريك لأعلى",
+    moveDownLabel = "تحريك لأسفل",
+    sortByLabel = "ترتيب",
+    sortCustomOrder = "ترتيب مخصص",
+    sortPinnedFirst = "المثبت أولاً",
+    sortPriority = "الأولوية",
+    sortDueDate = "تاريخ الاستحقاق",
+    sortTitle = "العنوان",
+    sortStatus = "غير المكتمل أولاً",
+    groupByLabel = "تجميع",
+    groupNone = "بدون تجميع",
+    groupCategory = "الفئة",
+    groupPriority = "الأولوية",
+    groupDate = "التاريخ",
+    groupStatus = "الحالة",
+    viewCompactLabel = "مضغوط",
+    viewBoardLabel = "لوحة",
+    showCompletedLabel = "إظهار المكتملة",
+    clearCompletedButton = "مسح المكتملة",
+    subtasksLabel = "المهام الفرعية",
+    addSubtaskHint = "أضف مهمة فرعية...",
+    customizeProductivityTitle = "تخصيص المهام والمخطط",
+    manageCategoriesLabel = "فئات المهام",
+    managePlannerTagsLabel = "وسوم ومواد المخطط",
+    plannerViewTypesLabel = "طرق عرض المخطط",
+    showDashPinnedLabel = "إظهار المثبتات السريعة بالرئيسية",
+    customizeTabsSection = "ترتيب وتسمية التبويبات",
+    resetOrderButton = "إعادة الترتيب والأسماء",
+    savePromptLabel = "حفظ الطلب",
+    savedPromptsTitle = "الأوامر المحفوظة والمثبتة"
+    ),
+    os = ArabicOsStrings
 )
 
 val JapaneseStrings = AppStrings(
+    core = AppCoreStrings(
     appTitle = "生活台帳",
     navHome = "ホーム",
     navTasks = "予定・課題",
@@ -730,7 +1231,9 @@ val JapaneseStrings = AppStrings(
     habitSourceLabel = "サイト・参照元（任意）",
     addCustomTypeLabel = "カスタム種類を追加",
     manageCustomTypesLabel = "種類を管理",
-    customSubjectHint = "科目（自由入力）",
+    customSubjectHint = "科目（自由入力）"
+    ),
+    extra = AppExtraStrings(
     viewCards = "カード",
     viewTable = "表",
     viewGrid = "グリッド",
@@ -776,7 +1279,81 @@ val JapaneseStrings = AppStrings(
     defaultRevisionMinutesLabel = "標準復習時間（分）",
     defaultReportPeriodLabel = "既定の報告書期間",
     defaultReportModeLabel = "既定の報告書形式",
-    appearanceResetNotice = "配置と外観を初期設定に戻しました"
+    appearanceResetNotice = "配置と外観を初期設定に戻しました",
+    navAi = "人工知能",
+    aiBriefTitle = "本日の知能要約",
+    aiBriefSubtitle = "課題・収支・復習・継続日数の最新分析",
+    aiBriefGenerateButton = "要約を作成",
+    aiBriefRefreshButton = "要約を更新",
+    aiBriefAskFollowUp = "対話画面で質問",
+    aiBriefLoading = "台帳データを分析しています...",
+    aiBriefEmptyHint = "「要約を作成」を押すと本日の要点が生成されます。",
+    aiAssistantTitle = "生活台帳・知能相談",
+    aiAssistantSubtitle = "現在の記録データに基づく学習・家計コーチ",
+    aiPromptHint = "今日の予定・収支・復習計画について質問...",
+    aiSendButton = "送信",
+    aiClearChatButton = "履歴を消去",
+    aiIncludeContextLabel = "現在の台帳データを含める",
+    aiQuickPromptDayPlan = "今日の最優先課題を整理して",
+    aiQuickPromptBudget = "現在の収支と予算配分を分析して",
+    aiQuickPromptStudy = "残りの復習計画を効率化したい",
+    aiQuickPromptHabit = "継続記録と体調の傾向を振り返りたい",
+    aiRetryButton = "再試行",
+    customizeHomeButton = "ホーム編集",
+    customizeHomeTitle = "ホーム画面のカスタマイズ",
+    homeLayoutPresetLabel = "セクション表示順",
+    homePresetBalanced = "標準バランス",
+    homePresetFocus = "課題・学習優先",
+    homePresetFinance = "収支・家計優先",
+    homePresetCompact = "要点コンパクト",
+    homeKpiColumnsLabel = "指標カードの列数",
+    homeTaglineLabel = "ホーム表示メッセージ",
+    homeTaglinePlaceholder = "例：毎日少しずつ着実に",
+    showDashHeroLabel = "ホームにバナーを表示",
+    showDashAiBriefLabel = "ホームに知能要約を表示",
+    showDashTodaysTasksLabel = "ホームに本日の課題を表示",
+    showDashTodaysStudyLabel = "ホームに復習・授業を表示",
+    resetHomeLayoutButton = "ホーム配置を初期化",
+    customCurrencyOption = "カスタム通貨...",
+    enterCustomCurrencyTitle = "通貨コードを入力",
+    pinLabel = "固定",
+    unpinLabel = "固定解除",
+    pinnedItemsTitle = "固定ワークスペース",
+    pinnedOnlyFilter = "固定のみ",
+    noPinnedItemsHint = "どの画面からでも課題・記録表・報告書・質問を固定できます。",
+    renameLabel = "名前変更",
+    moveUpLabel = "上へ移動",
+    moveDownLabel = "下へ移動",
+    sortByLabel = "並び替え",
+    sortCustomOrder = "任意順",
+    sortPinnedFirst = "固定優先",
+    sortPriority = "優先度順",
+    sortDueDate = "期日順",
+    sortTitle = "名前順",
+    sortStatus = "未完了優先",
+    groupByLabel = "分類表示",
+    groupNone = "分類なし",
+    groupCategory = "カテゴリ別",
+    groupPriority = "優先度別",
+    groupDate = "日付別",
+    groupStatus = "状態別",
+    viewCompactLabel = "簡易表示",
+    viewBoardLabel = "ボード",
+    showCompletedLabel = "完了済みを表示",
+    clearCompletedButton = "完了済みを消去",
+    subtasksLabel = "小タスク",
+    addSubtaskHint = "小タスクを追加...",
+    customizeProductivityTitle = "課題・予定表のカスタマイズ",
+    manageCategoriesLabel = "課題カテゴリ管理",
+    managePlannerTagsLabel = "予定タグ・科目管理",
+    plannerViewTypesLabel = "予定の表示区分",
+    showDashPinnedLabel = "ホームに固定ワークスペースを表示",
+    customizeTabsSection = "タブの並び順と名称変更",
+    resetOrderButton = "並び順と名前を初期化",
+    savePromptLabel = "質問を保存",
+    savedPromptsTitle = "保存・固定済みの質問"
+    ),
+    os = JapaneseOsStrings
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

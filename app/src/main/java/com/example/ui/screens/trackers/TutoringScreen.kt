@@ -46,12 +46,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.example.data.model.PinnedItem
 import com.example.data.model.TutoringSession
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.CurrencySelectorField
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InputSanitizers
+import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TimePickerField
@@ -67,10 +70,14 @@ fun TutoringScreen(
     state: LifeLedgerUiState,
     onUpsert: (TutoringSession) -> Unit,
     onDelete: (TutoringSession) -> Unit,
-    onLoadTemplate: () -> Unit = {}
+    onLoadTemplate: () -> Unit = {},
+    onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val fallbackCur = state.settings.defaultCurrency.ifBlank { "EGP" }
+    val pinnedKeys = remember(state.settings.pinnedItemsJson) {
+        state.settings.pinnedItems().map { it.key }.toSet()
+    }
     var viewMode by remember { mutableStateOf(TrackerViewMode.CARDS) }
     var selectedDay by remember { mutableIntStateOf(-1) } // -1 = All
     var editingSession by remember { mutableStateOf<TutoringSession?>(null) }
@@ -244,6 +251,22 @@ fun TutoringScreen(
                                     Text(session.status.take(4), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(6.dp))
                                 }
                             }
+                            PinToggleIconButton(
+                                isPinned = "tutoring:${session.id}" in pinnedKeys,
+                                onToggle = {
+                                    onTogglePin(
+                                        PinnedItem(
+                                            key = "tutoring:${session.id}",
+                                            kind = "TUTORING",
+                                            targetTab = "TRACKERS",
+                                            trackerRoute = "TUTORING",
+                                            targetId = session.id,
+                                            title = if (session.isFreeBlock) strings.freeTimeSlot else session.studentName,
+                                            subtitle = "$dayName • ${session.startTime}–${session.endTime}"
+                                        )
+                                    )
+                                }
+                            )
                             IconButton(onClick = { editingSession = session; showDialog = true }) {
                                 Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
                             }
@@ -342,7 +365,13 @@ private fun TutoringDialog(
                             singleLine = true,
                             modifier = Modifier.weight(1.4f)
                         )
-                        OutlinedTextField(value = currency, onValueChange = { currency = it.take(8) }, label = { Text(strings.currencyLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                        CurrencySelectorField(
+                            value = currency,
+                            onValueChange = { currency = it },
+                            label = strings.currencyLabel,
+                            modifier = Modifier.weight(1f),
+                            testTag = "tutoring_currency_select"
+                        )
                     }
                 }
                 OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
