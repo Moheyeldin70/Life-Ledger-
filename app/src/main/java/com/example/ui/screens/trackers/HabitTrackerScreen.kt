@@ -52,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,6 +68,7 @@ import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HabitCalendarHeatmap
 import com.example.ui.components.InputSanitizers
 import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.SectionCard
@@ -95,6 +98,7 @@ fun HabitTrackerScreen(
     onTogglePin: (PinnedItem) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val haptic = LocalHapticFeedback.current
     val pinnedKeys = remember(state.settings.pinnedItemsJson) {
         state.settings.pinnedItems().map { it.key }.toSet()
     }
@@ -170,6 +174,8 @@ fun HabitTrackerScreen(
                     Switch(checked = discrete, onCheckedChange = onToggleDiscrete)
                 }
                 Spacer(Modifier.height(10.dp))
+                val cleanCount = state.habitLogs.count { it.status == "CLEAN" }
+                val consistencyPct = if (state.habitLogs.isNotEmpty()) (cleanCount * 100 / state.habitLogs.size) else null
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(strings.currentStreakLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -179,11 +185,20 @@ fun HabitTrackerScreen(
                         Text(strings.bestStreakLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("${state.bestStreak}d", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
+                    if (consistencyPct != null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(strings.os.consistencyRateLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("$consistencyPct%", style = MaterialTheme.typography.displaySmall, color = WarmAmberSecondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
-                        onClick = { onMarkCleanToday("") },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onMarkCleanToday("")
+                        },
                         modifier = Modifier.weight(1f).testTag("mark_clean_today_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
                     ) {
@@ -192,7 +207,11 @@ fun HabitTrackerScreen(
                         Text(if (discrete) "Focus Day" else strings.cleanDayAction)
                     }
                     OutlinedButton(
-                        onClick = { editingLog = null; showEntryDialog = true },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            editingLog = null
+                            showEntryDialog = true
+                        },
                         modifier = Modifier.weight(1f).testTag("log_reset_button")
                     ) {
                         Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -222,6 +241,29 @@ fun HabitTrackerScreen(
 
         if (viewMode == TrackerViewMode.CARDS || viewMode == TrackerViewMode.GRID) {
             item {
+                SectionCard(modifier = Modifier.testTag("habit_heatmap_card")) {
+                    Text(strings.os.habitHeatmapTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    HabitCalendarHeatmap(
+                        logs = state.habitLogs,
+                        discreteMode = discrete,
+                        onToggleDate = { iso, curStatus ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val log = byDate[iso]
+                            val next = if (curStatus == "CLEAN") "RELAPSE" else "CLEAN"
+                            onLogHabitEntry(
+                                iso,
+                                next,
+                                log?.timeStr.orEmpty(),
+                                log?.habitType.orEmpty(),
+                                log?.sourceOrWebsite.orEmpty(),
+                                log?.reflectionNote.orEmpty()
+                            )
+                        }
+                    )
+                }
+            }
+            item {
                 SectionCard {
                     Text("28-Day Consistency Grid", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
@@ -243,6 +285,7 @@ fun HabitTrackerScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(cellColor.copy(alpha = if (log == null) 0.6f else 0.9f))
                                     .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val next = if (log?.status == "CLEAN") "RELAPSE" else "CLEAN"
                                         onLogHabitEntry(
                                             d,

@@ -265,7 +265,6 @@ class ExampleRobolectricTest {
         context.deleteDatabase(dbName)
 
         // Create authentic SQLite v3 schema manually and seed existing rows
-        val helper = android.database.sqlite.SQLiteOpenHelper::class.java
         val rawDb = object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 3) {
             override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
                 db.execSQL("CREATE TABLE todo_items (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, dueDate TEXT NOT NULL, isCompleted INTEGER NOT NULL, completedAt INTEGER, subtasksJson TEXT NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
@@ -287,7 +286,6 @@ class ExampleRobolectricTest {
         }
         rawDb.writableDatabase.close()
         rawDb.close()
-        assertTrue(helper != null)
 
         val migratedDb = Room.databaseBuilder(context, LifeLedgerDatabase::class.java, dbName)
             .addMigrations(LifeLedgerDatabase.MIGRATION_3_4)

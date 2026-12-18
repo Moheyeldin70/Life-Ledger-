@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -92,14 +95,19 @@ import com.example.data.model.RevisionBlock
 import com.example.data.model.TodoItem
 import com.example.data.prefs.HomeLayoutPreset
 import com.example.domain.AnalyticsRangeFilter
+import com.example.domain.InsightSeverity
+import com.example.domain.LifeScoreBreakdown
 import com.example.domain.RangePreset
+import com.example.domain.SmartInsight
 import com.example.domain.TimelineEvent
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
-import com.example.ui.components.CashflowBarChart
+import com.example.ui.components.AnimatedProgressCapsule
 import com.example.ui.components.DatePickerField
+import com.example.ui.components.EnhancedBarComparisonChart
 import com.example.ui.components.InputSanitizers
 import com.example.ui.components.KpiTile
+import com.example.ui.components.LifeScoreRing
 import com.example.ui.components.MoveUpDownButtons
 import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.RenameItemDialog
@@ -186,6 +194,7 @@ fun DashboardScreen(
     var commandMode by rememberSaveable { mutableStateOf(DashboardCommandMode.OVERVIEW) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
     var showCustomRangeDialog by remember { mutableStateOf(false) }
+    var showLifeScoreDialog by remember { mutableStateOf(false) }
     var renamingPinned by remember { mutableStateOf<PinnedItem?>(null) }
 
     LaunchedEffect(state.settings.showDashboardAiBrief) {
@@ -394,7 +403,14 @@ fun DashboardScreen(
                     when (section) {
                         HomeSectionKey.HERO -> if (state.settings.showDashboardHero) {
                             item(key = "home_hero") {
-                                val heroHeight = if (state.settings.homeLayoutPreset == HomeLayoutPreset.COMPACT) 132.dp else 168.dp
+                                val isCompact = state.settings.homeLayoutPreset == HomeLayoutPreset.COMPACT
+                                val heroHeight = if (isCompact) 148.dp else 188.dp
+                                val todayScopedTodos = state.todos.filter { it.dueDate.isBlank() || it.dueDate == today }
+                                val dailyTotal = todayScopedTodos.size
+                                val dailyDone = todayScopedTodos.count { it.isCompleted }
+                                val dailyRatio = if (dailyTotal > 0) (dailyDone.toFloat() / dailyTotal.toFloat()).coerceIn(0f, 1f) else 0f
+                                val breakdown = intel.lifeScoreBreakdown
+
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = MaterialTheme.shapes.large,
@@ -413,9 +429,9 @@ fun DashboardScreen(
                                                 .background(
                                                     Brush.horizontalGradient(
                                                         listOf(
-                                                            Color(0xE60A101E),
-                                                            Color(0xC213203A),
-                                                            Color(0x730A101E)
+                                                            Color(0xEB080E1A),
+                                                            Color(0xD0131F36),
+                                                            Color(0x88080E1A)
                                                         )
                                                     )
                                                 )
@@ -433,7 +449,7 @@ fun DashboardScreen(
                                             ) {
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = Color.White.copy(alpha = 0.16f)
+                                                    color = Color.White.copy(alpha = 0.14f)
                                                 ) {
                                                     Text(
                                                         text = "${strings.offlineFirstBadge} • $today",
@@ -449,31 +465,104 @@ fun DashboardScreen(
                                                     Text(
                                                         text = "${state.currentStreak}d",
                                                         style = MaterialTheme.typography.labelLarge,
-                                                        color = Color.White,
+                                                        color = Color(0xFF080E1A),
+                                                        fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                                     )
                                                 }
                                             }
 
-                                            Column {
-                                                Text(
-                                                    text = strings.welcomeBack,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = Color.White.copy(alpha = 0.85f)
-                                                )
-                                                Text(
-                                                    text = state.settings.userName.ifBlank {
-                                                        state.settings.googleAccountName.ifBlank {
-                                                            state.settings.googleAccountEmail.substringBefore("@").ifBlank { strings.appTitle }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = strings.welcomeBack,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = Color.White.copy(alpha = 0.82f)
+                                                    )
+                                                    Text(
+                                                        text = state.settings.userName.ifBlank {
+                                                            state.settings.googleAccountName.ifBlank {
+                                                                state.settings.googleAccountEmail.substringBefore("@").ifBlank { strings.appTitle }
+                                                            }
+                                                        },
+                                                        style = MaterialTheme.typography.headlineMedium,
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (dailyTotal > 0) {
+                                                        Spacer(Modifier.height(2.dp))
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = strings.os.dailyProgressTitle,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = Color.White.copy(alpha = 0.78f)
+                                                            )
+                                                            Text(
+                                                                text = "$dailyDone/$dailyTotal",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = Color(0xFFFDBA74)
+                                                            )
                                                         }
-                                                    },
-                                                    style = MaterialTheme.typography.headlineMedium,
-                                                    color = Color.White
-                                                )
+                                                        AnimatedProgressCapsule(
+                                                            progress = dailyRatio,
+                                                            color = Color(0xFFFB923C),
+                                                            trackColor = Color.White.copy(alpha = 0.2f),
+                                                            height = 6.dp
+                                                        )
+                                                    }
+                                                }
+
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    LifeScoreRing(
+                                                        score = breakdown.overallScore,
+                                                        activePillars = breakdown.activePillarCount,
+                                                        totalPillars = breakdown.totalPillars,
+                                                        size = if (isCompact) 76.dp else 88.dp,
+                                                        strokeWidth = if (isCompact) 7.dp else 8.dp,
+                                                        modifier = Modifier.testTag("hero_life_score_ring"),
+                                                        onClick = { showLifeScoreDialog = true }
+                                                    )
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text(
+                                                        text = strings.os.lifeScoreTitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
+                            }
+                            item(key = "home_smart_insights") {
+                                SmartInsightsSection(
+                                    insights = intel.smartInsights,
+                                    onSelectInsight = { insight ->
+                                        if (insight.trackerRoute.isNotBlank()) {
+                                            onOpenTracker(insight.trackerRoute.lowercase(Locale.US))
+                                        } else {
+                                            when (insight.targetTab) {
+                                                "TASKS" -> onOpenTracker("tasks")
+                                                "REPORTS" -> onNavigateReports()
+                                                "AI" -> onOpenAiTab()
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         }
 
@@ -705,29 +794,52 @@ fun DashboardScreen(
                         HomeSectionKey.CASHFLOW -> if (state.settings.showDashboardCashflowChart) {
                             item(key = "home_cashflow") {
                                 SectionCard {
+                                    val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(sectionNames[HomeSectionKey.CASHFLOW.prefKey] ?: strings.cashflowLedgerTitle, style = MaterialTheme.typography.titleMedium)
-                                        val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
                                         Text(
-                                            text = "${String.format(Locale.US, "%.0f", netBalance)} $cur",
+                                            text = sectionNames[HomeSectionKey.CASHFLOW.prefKey] ?: strings.cashflowLedgerTitle,
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = if (netBalance >= 0) EmeraldSuccess else CrimsonError
+                                            fontWeight = FontWeight.Bold
                                         )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            intel.savingsRatePct?.let { sr ->
+                                                val srColor = if (sr >= 0) EmeraldSuccess else CrimsonError
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = srColor.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = "${strings.os.savingsRateLabel}: ${String.format(Locale.US, "%.0f%%", sr)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = srColor,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${String.format(Locale.US, "%,.0f", netBalance)} $cur",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = if (netBalance >= 0) EmeraldSuccess else CrimsonError,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
-                                    Spacer(Modifier.height(10.dp))
-                                    CashflowBarChart(incomeTotal = totalIncome, expenseTotal = totalExpense)
-                                    Spacer(Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("${strings.incomeLabel}: ${String.format(Locale.US, "%.0f", totalIncome)}", style = MaterialTheme.typography.bodySmall, color = EmeraldSuccess)
-                                        Text("${strings.expenseLabel}: ${String.format(Locale.US, "%.0f", totalExpense)}", style = MaterialTheme.typography.bodySmall, color = CrimsonError)
-                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    EnhancedBarComparisonChart(
+                                        incomeTotal = totalIncome,
+                                        expenseTotal = totalExpense,
+                                        incomeLabel = strings.incomeLabel,
+                                        expenseLabel = strings.expenseLabel,
+                                        currency = cur
+                                    )
                                 }
                             }
                         }
@@ -756,11 +868,12 @@ fun DashboardScreen(
                                                 Text(goal.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 Text("${(goal.progressRatio * 100f).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                             }
-                                            LinearProgressIndicator(
-                                                progress = { goal.progressRatio },
-                                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                            AnimatedProgressCapsule(
+                                                progress = goal.progressRatio,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                height = 7.dp
                                             )
-                                            Spacer(Modifier.height(6.dp))
+                                            Spacer(Modifier.height(8.dp))
                                         }
                                     }
                                 }
@@ -1012,6 +1125,13 @@ fun DashboardScreen(
         }
     }
 
+    if (showLifeScoreDialog) {
+        LifeScoreBreakdownDialog(
+            breakdown = intel.lifeScoreBreakdown,
+            onDismiss = { showLifeScoreDialog = false }
+        )
+    }
+
     renamingPinned?.let { target ->
         RenameItemDialog(
             title = strings.renameLabel,
@@ -1023,6 +1143,240 @@ fun DashboardScreen(
             }
         )
     }
+}
+
+@Composable
+private fun SmartInsightsSection(
+    insights: List<SmartInsight>,
+    onSelectInsight: (SmartInsight) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    SectionCard(modifier = Modifier.testTag("home_smart_insights_section")) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Insights,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = strings.os.smartInsightsTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (insights.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = strings.os.insightDataBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (insights.isEmpty()) {
+            Text(
+                text = strings.os.insightEmptyHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                insights.take(4).forEach { insight ->
+                    val tint = when (insight.severity) {
+                        InsightSeverity.POSITIVE -> EmeraldSuccess
+                        InsightSeverity.WARNING -> WarmAmberSecondary
+                        InsightSeverity.INFO -> MaterialTheme.colorScheme.primary
+                    }
+                    val icon = when (insight.severity) {
+                        InsightSeverity.POSITIVE -> Icons.Filled.TrendingUp
+                        InsightSeverity.WARNING -> Icons.Filled.Info
+                        InsightSeverity.INFO -> Icons.Filled.Insights
+                    }
+                    Surface(
+                        onClick = { onSelectInsight(insight) },
+                        shape = MaterialTheme.shapes.small,
+                        color = tint.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth().testTag("insight_card_${insight.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = insight.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = insight.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = tint.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (insight.sourceTag == "AI") strings.os.insightAiBadge else strings.os.insightDataBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tint,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LifeScoreBreakdownDialog(
+    breakdown: LifeScoreBreakdown,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Filled.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(strings.os.lifeScoreTitle, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = "${breakdown.activePillarCount}/${breakdown.totalPillars} ${strings.os.lifeScoreActivePillars}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    LifeScoreRing(
+                        score = breakdown.overallScore,
+                        activePillars = breakdown.activePillarCount,
+                        totalPillars = breakdown.totalPillars,
+                        size = 76.dp,
+                        strokeWidth = 7.dp,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        labelColor = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (breakdown.overallScore == null) strings.os.lifeScoreNoData else strings.os.lifeScoreExplainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                breakdown.pillars.forEach { pillar ->
+                    val label = when (pillar.key) {
+                        "TASKS" -> strings.os.lifeScorePillarTasks
+                        "GOALS" -> strings.os.lifeScorePillarGoals
+                        "HABITS" -> strings.os.lifeScorePillarHabits
+                        "STUDY" -> strings.os.lifeScorePillarStudy
+                        "FINANCE" -> strings.os.lifeScorePillarFinance
+                        else -> pillar.key
+                    }
+                    val pScore = pillar.score
+                    val barColor = when {
+                        pScore == null -> MaterialTheme.colorScheme.outlineVariant
+                        pScore >= 75 -> EmeraldSuccess
+                        pScore >= 45 -> WarmAmberSecondary
+                        else -> CrimsonError
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$label (${pillar.weight}%)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = pScore?.let { "$it / 100" } ?: strings.os.lifeScoreUnlogged,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (pScore != null) barColor else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        AnimatedProgressCapsule(
+                            progress = ((pScore ?: 0) / 100f).coerceIn(0f, 1f),
+                            color = barColor,
+                            height = 6.dp
+                        )
+                        if (pillar.detailText.isNotBlank()) {
+                            Text(
+                                text = pillar.detailText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.os.lifeScoreDisclaimer,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(strings.saveButton) }
+        }
+    )
 }
 
 @Composable

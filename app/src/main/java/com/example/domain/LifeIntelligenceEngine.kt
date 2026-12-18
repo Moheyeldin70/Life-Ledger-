@@ -74,6 +74,35 @@ data class PersonalMilestone(
     val kind: String // EARNED, GOAL_MILESTONE
 )
 
+data class LifeScorePillar(
+    val key: String, // TASKS, GOALS, HABITS, STUDY, FINANCE
+    val score: Int?, // 0..100 when hasData is true, null when unlogged
+    val weight: Int,
+    val recordedCount: Int,
+    val hasData: Boolean,
+    val detailText: String
+)
+
+data class LifeScoreBreakdown(
+    val overallScore: Int?, // null if no pillars have data yet
+    val activePillarCount: Int,
+    val totalPillars: Int,
+    val pillars: List<LifeScorePillar>
+)
+
+enum class InsightSeverity { POSITIVE, INFO, WARNING }
+
+data class SmartInsight(
+    val id: String,
+    val kind: String, // MOMENTUM, BUDGET, STREAK, GOALS, DEADLINES, STUDY, SAVINGS
+    val severity: InsightSeverity,
+    val sourceTag: String, // "DATA" or "AI"
+    val title: String,
+    val detail: String,
+    val targetTab: String,
+    val trackerRoute: String = ""
+)
+
 data class DashboardIntelligenceSnapshot(
     val startDateIso: String,
     val endDateIso: String,
@@ -112,7 +141,10 @@ data class DashboardIntelligenceSnapshot(
     val fallingBehindGoals: List<Goal>,
     val upcomingDeadlines: List<DeadlineAlert>,
     val personalMilestones: List<PersonalMilestone>,
-    val recentActivities: List<TimelineEvent>
+    val recentActivities: List<TimelineEvent>,
+    val savingsRatePct: Double? = null,
+    val lifeScoreBreakdown: LifeScoreBreakdown = LifeScoreBreakdown(null, 0, 5, emptyList()),
+    val smartInsights: List<SmartInsight> = emptyList()
 )
 
 /**
@@ -384,6 +416,41 @@ object LifeIntelligenceEngine {
             habitDiscreteMode = settings.habitDiscreteMode
         )
 
+        val savingsRate = if (totalIncome > 0.0) {
+            ((totalIncome - totalExpense) / totalIncome) * 100.0
+        } else null
+
+        val rangeHabits = habitLogs.filter { inRange(it.date) }
+        val lifeScore = computeLifeScore(
+            totalTasks = rangeTodos.size,
+            completedTasks = completedTodosInRange,
+            goalsCount = goals.size,
+            avgGoalPct = avgGoalPct,
+            habitLogs = rangeHabits,
+            totalRevisions = rangeRev.size,
+            completedRevisions = revDone.size,
+            totalIncome = totalIncome,
+            totalExpense = totalExpense
+        )
+
+        val smartInsights = computeSmartInsights(
+            totalIncome = totalIncome,
+            totalExpense = totalExpense,
+            thisMonthIncome = thisMonthIncome,
+            thisMonthExpense = thisMonthExpense,
+            prevMonthExpense = prevMonthExpense,
+            expenseMoM = expenseMoM,
+            thisMonthCompletedTasks = thisMonthCompletedTasks,
+            prevMonthCompletedTasks = prevMonthCompletedTasks,
+            currentStreak = currentStreak,
+            fallingBehindGoals = fallingBehindGoals,
+            upcomingDeadlines = upcomingDeadlines,
+            revisionHoursCompleted = revHoursDone,
+            studyActiveDays = studyActiveDays,
+            savingsRatePct = savingsRate,
+            currency = settings.defaultCurrency.ifBlank { "EGP" }
+        )
+
         return DashboardIntelligenceSnapshot(
             startDateIso = startIso,
             endDateIso = endIso,
@@ -422,8 +489,269 @@ object LifeIntelligenceEngine {
             fallingBehindGoals = fallingBehindGoals,
             upcomingDeadlines = upcomingDeadlines,
             personalMilestones = milestones,
-            recentActivities = timeline.take(15)
+            recentActivities = timeline.take(15),
+            savingsRatePct = savingsRate,
+            lifeScoreBreakdown = lifeScore,
+            smartInsights = smartInsights
         )
+    }
+
+    /**
+     * Transparent, non-punitive Life Score.
+     * Only pillars with recorded user data contribute to the weighted average.
+     * Returns overallScore = null if zero pillars have data yet.
+     */
+    fun computeLifeScore(
+        totalTasks: Int,
+        completedTasks: Int,
+        goalsCount: Int,
+        avgGoalPct: Double,
+        habitLogs: List<HabitLog>,
+        totalRevisions: Int,
+        completedRevisions: Int,
+        totalIncome: Double,
+        totalExpense: Double
+    ): LifeScoreBreakdown {
+        val tasksHasData = totalTasks > 0
+        val tasksScore = if (tasksHasData) {
+            ((completedTasks.toDouble() / totalTasks) * 100.0).toInt().coerceIn(0, 100)
+        } else null
+
+        val goalsHasData = goalsCount > 0
+        val goalsScore = if (goalsHasData) {
+            avgGoalPct.toInt().coerceIn(0, 100)
+        } else null
+
+        val habitsHasData = habitLogs.isNotEmpty()
+        val habitsClean = habitLogs.count { it.status == "CLEAN" }
+        val habitsScore = if (habitsHasData) {
+            ((habitsClean.toDouble() / habitLogs.size) * 100.0).toInt().coerceIn(0, 100)
+        } else null
+
+        val studyHasData = totalRevisions > 0
+        val studyScore = if (studyHasData) {
+            ((completedRevisions.toDouble() / totalRevisions) * 100.0).toInt().coerceIn(0, 100)
+        } else null
+
+        val financeHasData = totalIncome > 0.0 || totalExpense > 0.0
+        val financeScore = if (financeHasData) {
+            if (totalIncome > 0.0) {
+                val savingsRatio = (totalIncome - totalExpense) / totalIncome
+                when {
+                    savingsRatio >= 0.25 -> 100
+                    savingsRatio >= 0.0 -> (55.0 + (savingsRatio / 0.25) * 45.0).toInt()
+                    else -> (55.0 + savingsRatio * 55.0).toInt()
+                }.coerceIn(0, 100)
+            } else {
+                // Expense-only logged; score neutrally at 60 without fabricating income
+                60
+            }
+        } else null
+
+        val pillars = listOf(
+            LifeScorePillar(
+                key = "TASKS",
+                score = tasksScore,
+                weight = 25,
+                recordedCount = totalTasks,
+                hasData = tasksHasData,
+                detailText = if (tasksHasData) "$completedTasks/$totalTasks" else "—"
+            ),
+            LifeScorePillar(
+                key = "GOALS",
+                score = goalsScore,
+                weight = 25,
+                recordedCount = goalsCount,
+                hasData = goalsHasData,
+                detailText = if (goalsHasData) "${avgGoalPct.toInt()}%" else "—"
+            ),
+            LifeScorePillar(
+                key = "HABITS",
+                score = habitsScore,
+                weight = 20,
+                recordedCount = habitLogs.size,
+                hasData = habitsHasData,
+                detailText = if (habitsHasData) "$habitsClean/${habitLogs.size}" else "—"
+            ),
+            LifeScorePillar(
+                key = "STUDY",
+                score = studyScore,
+                weight = 15,
+                recordedCount = totalRevisions,
+                hasData = studyHasData,
+                detailText = if (studyHasData) "$completedRevisions/$totalRevisions" else "—"
+            ),
+            LifeScorePillar(
+                key = "FINANCE",
+                score = financeScore,
+                weight = 15,
+                recordedCount = if (financeHasData) 1 else 0,
+                hasData = financeHasData,
+                detailText = if (financeHasData && totalIncome > 0.0) {
+                    "${(((totalIncome - totalExpense) / totalIncome) * 100.0).toInt()}%"
+                } else if (financeHasData) "Expense logged" else "—"
+            )
+        )
+
+        val active = pillars.filter { it.hasData && it.score != null }
+        val overall = if (active.isEmpty()) {
+            null
+        } else {
+            val weightSum = active.sumOf { it.weight }.coerceAtLeast(1)
+            (active.sumOf { (it.score ?: 0) * it.weight }.toDouble() / weightSum).toInt().coerceIn(0, 100)
+        }
+        return LifeScoreBreakdown(
+            overallScore = overall,
+            activePillarCount = active.size,
+            totalPillars = pillars.size,
+            pillars = pillars
+        )
+    }
+
+    /**
+     * Generates concise, strictly data-grounded insights.
+     * Never fabricates metrics or emits alerts when underlying data is absent.
+     */
+    fun computeSmartInsights(
+        totalIncome: Double,
+        totalExpense: Double,
+        thisMonthIncome: Double,
+        thisMonthExpense: Double,
+        prevMonthExpense: Double,
+        expenseMoM: Double?,
+        thisMonthCompletedTasks: Int,
+        prevMonthCompletedTasks: Int,
+        currentStreak: Int,
+        fallingBehindGoals: List<Goal>,
+        upcomingDeadlines: List<DeadlineAlert>,
+        revisionHoursCompleted: Double,
+        studyActiveDays: Int,
+        savingsRatePct: Double?,
+        currency: String
+    ): List<SmartInsight> {
+        val insights = mutableListOf<SmartInsight>()
+
+        val overdueCount = upcomingDeadlines.count { it.isOverdue }
+        if (overdueCount > 0) {
+            insights.add(
+                SmartInsight(
+                    id = "ins_overdue",
+                    kind = "DEADLINES",
+                    severity = InsightSeverity.WARNING,
+                    sourceTag = "DATA",
+                    title = "$overdueCount overdue item(s)",
+                    detail = upcomingDeadlines.filter { it.isOverdue }.take(2).joinToString(", ") { it.title },
+                    targetTab = "TASKS"
+                )
+            )
+        }
+
+        if (fallingBehindGoals.isNotEmpty()) {
+            insights.add(
+                SmartInsight(
+                    id = "ins_goals_behind",
+                    kind = "GOALS",
+                    severity = InsightSeverity.WARNING,
+                    sourceTag = "DATA",
+                    title = "${fallingBehindGoals.size} goal(s) behind pace",
+                    detail = fallingBehindGoals.take(2).joinToString(", ") { "${it.title} (${(it.progressRatio * 100f).toInt()}%)" },
+                    targetTab = "TRACKERS",
+                    trackerRoute = "GOALS"
+                )
+            )
+        }
+
+        if (thisMonthIncome > 0.0 && thisMonthExpense >= thisMonthIncome * 0.85) {
+            val pct = ((thisMonthExpense / thisMonthIncome) * 100.0).toInt()
+            insights.add(
+                SmartInsight(
+                    id = "ins_budget_pressure",
+                    kind = "BUDGET",
+                    severity = if (thisMonthExpense > thisMonthIncome) InsightSeverity.WARNING else InsightSeverity.INFO,
+                    sourceTag = "DATA",
+                    title = "Spending at $pct% of monthly income",
+                    detail = "${String.format(Locale.US, "%,.0f", thisMonthExpense)} / ${String.format(Locale.US, "%,.0f", thisMonthIncome)} $currency",
+                    targetTab = "TRACKERS",
+                    trackerRoute = "BUDGET"
+                )
+            )
+        } else if (expenseMoM != null && prevMonthExpense > 0.0 && abs(expenseMoM) >= 15.0) {
+            val dir = if (expenseMoM > 0) "+" else ""
+            insights.add(
+                SmartInsight(
+                    id = "ins_expense_mom",
+                    kind = "BUDGET",
+                    severity = if (expenseMoM > 0) InsightSeverity.WARNING else InsightSeverity.POSITIVE,
+                    sourceTag = "DATA",
+                    title = "Monthly spending $dir${String.format(Locale.US, "%.0f", expenseMoM)}% vs last month",
+                    detail = "${String.format(Locale.US, "%,.0f", thisMonthExpense)} vs ${String.format(Locale.US, "%,.0f", prevMonthExpense)} $currency",
+                    targetTab = "TRACKERS",
+                    trackerRoute = "BUDGET"
+                )
+            )
+        }
+
+        if (savingsRatePct != null && totalIncome > 0.0 && savingsRatePct >= 20.0) {
+            insights.add(
+                SmartInsight(
+                    id = "ins_savings",
+                    kind = "SAVINGS",
+                    severity = InsightSeverity.POSITIVE,
+                    sourceTag = "DATA",
+                    title = "${String.format(Locale.US, "%.0f", savingsRatePct)}% savings rate",
+                    detail = "+${String.format(Locale.US, "%,.0f", totalIncome - totalExpense)} $currency retained",
+                    targetTab = "TRACKERS",
+                    trackerRoute = "BUDGET"
+                )
+            )
+        }
+
+        if (thisMonthCompletedTasks > prevMonthCompletedTasks && prevMonthCompletedTasks > 0) {
+            val delta = thisMonthCompletedTasks - prevMonthCompletedTasks
+            insights.add(
+                SmartInsight(
+                    id = "ins_momentum",
+                    kind = "MOMENTUM",
+                    severity = InsightSeverity.POSITIVE,
+                    sourceTag = "DATA",
+                    title = "Task momentum up (+$delta)",
+                    detail = "$thisMonthCompletedTasks completed this month vs $prevMonthCompletedTasks last month",
+                    targetTab = "TASKS"
+                )
+            )
+        }
+
+        if (currentStreak >= 3) {
+            insights.add(
+                SmartInsight(
+                    id = "ins_streak",
+                    kind = "STREAK",
+                    severity = InsightSeverity.POSITIVE,
+                    sourceTag = "DATA",
+                    title = "${currentStreak}-day consistency streak",
+                    detail = "Active recorded streak based on daily habit check-ins",
+                    targetTab = "TRACKERS",
+                    trackerRoute = "HABIT"
+                )
+            )
+        }
+
+        if (studyActiveDays >= 2 && revisionHoursCompleted > 0.0) {
+            insights.add(
+                SmartInsight(
+                    id = "ins_study",
+                    kind = "STUDY",
+                    severity = InsightSeverity.INFO,
+                    sourceTag = "DATA",
+                    title = "${String.format(Locale.US, "%.1f", revisionHoursCompleted)}h studied across ${studyActiveDays}d",
+                    detail = "Completed revision blocks in the selected window",
+                    targetTab = "TRACKERS",
+                    trackerRoute = "REVISION"
+                )
+            )
+        }
+
+        return insights.take(6)
     }
 
     fun buildUniversalTimeline(

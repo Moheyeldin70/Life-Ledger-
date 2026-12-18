@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -35,10 +36,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -90,6 +94,8 @@ import com.example.data.prefs.UserSettings
 import com.example.data.prefs.UserSettingsRepository
 import com.example.i18n.LocalAppStrings
 import com.example.i18n.stringsFor
+import com.example.ui.components.GlobalQuickAddSheet
+import com.example.ui.components.GlobalSearchSheet
 import com.example.ui.components.LocalConfirmBeforeDelete
 import com.example.ui.components.LocalUiDensity
 import com.example.ui.screens.AiScreen
@@ -285,6 +291,8 @@ private fun MainWorkspaceScreen(
     var quickAddTask by remember { mutableStateOf(false) }
     var quickAddExpense by remember { mutableStateOf(false) }
     var quickAddFitness by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var showGlobalQuickAdd by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -333,6 +341,24 @@ private fun MainWorkspaceScreen(
                     TopAppBar(
                         title = { Text(strings.appTitle) },
                         actions = {
+                            IconButton(
+                                onClick = { showGlobalSearch = true },
+                                modifier = Modifier.testTag("topbar_global_search")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = strings.os.globalSearchTitle
+                                )
+                            }
+                            IconButton(
+                                onClick = { showGlobalQuickAdd = true },
+                                modifier = Modifier.testTag("topbar_quick_add")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = strings.os.quickAddTitle
+                                )
+                            }
                             if (state.settings.showTopBarLangToggle) {
                                 var langMenuExpanded by remember { mutableStateOf(false) }
                                 Box {
@@ -378,6 +404,7 @@ private fun MainWorkspaceScreen(
                             }
                         }
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     if (effectiveNavPosition == NavbarPosition.TOP) {
                         val selectedIndex = navItems.indexOfFirst { it.tab == currentTab }.coerceAtLeast(0)
                         if (isWide) {
@@ -497,7 +524,15 @@ private fun MainWorkspaceScreen(
                             contentAlignment = Alignment.TopCenter
                         ) {
                             Box(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
-                                when (currentTab) {
+                                AnimatedContent(
+                                    targetState = currentTab,
+                                    transitionSpec = {
+                                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220)))
+                                            .togetherWith(fadeOut(tween(150)))
+                                    },
+                                    label = "mainTabTransition"
+                                ) { activeTab ->
+                                when (activeTab) {
                                     AppTab.HOME -> DashboardScreen(
                                         state = state,
                                         aiBriefState = aiBriefState,
@@ -530,6 +565,7 @@ private fun MainWorkspaceScreen(
                                                 "fitness" -> { activeTracker = TrackerRoute.FITNESS; currentTab = AppTab.TRACKERS }
                                                 "revision" -> { activeTracker = TrackerRoute.REVISION; currentTab = AppTab.TRACKERS }
                                                 "habit" -> { activeTracker = TrackerRoute.HABIT; currentTab = AppTab.TRACKERS }
+                                                "tutoring" -> { activeTracker = TrackerRoute.TUTORING; currentTab = AppTab.TRACKERS }
                                                 "media" -> { activeTracker = TrackerRoute.MEDIA; currentTab = AppTab.TRACKERS }
                                             }
                                         },
@@ -734,6 +770,7 @@ private fun MainWorkspaceScreen(
                                         onEmptyTrash = viewModel::emptyTrash
                                     )
                                 }
+                                }
                             }
                         }
                     }
@@ -763,6 +800,62 @@ private fun MainWorkspaceScreen(
                     }
                 }
             }
+        }
+
+        if (showGlobalSearch) {
+            GlobalSearchSheet(
+                state = state,
+                onDismiss = { showGlobalSearch = false },
+                onSelectResult = { res ->
+                    val targetTab = AppTab.entries.firstOrNull { it.name == res.targetTab } ?: AppTab.HOME
+                    currentTab = targetTab
+                    if (targetTab == AppTab.TRACKERS) {
+                        val route = TrackerRoute.entries.firstOrNull { it.name == res.trackerRoute } ?: TrackerRoute.HUB
+                        if (route == TrackerRoute.CUSTOM && res.targetId.isNotBlank()) {
+                            selectedCustomTableId = res.targetId
+                        }
+                        activeTracker = route
+                    }
+                }
+            )
+        }
+
+        if (showGlobalQuickAdd) {
+            GlobalQuickAddSheet(
+                onDismiss = { showGlobalQuickAdd = false },
+                onAddTask = {
+                    quickAddTask = true
+                    currentTab = AppTab.TASKS
+                },
+                onAddExpense = {
+                    quickAddExpense = true
+                    activeTracker = TrackerRoute.BUDGET
+                    currentTab = AppTab.TRACKERS
+                },
+                onOpenGoals = {
+                    activeTracker = TrackerRoute.GOALS
+                    currentTab = AppTab.TRACKERS
+                },
+                onLogFitness = {
+                    quickAddFitness = true
+                    activeTracker = TrackerRoute.FITNESS
+                    currentTab = AppTab.TRACKERS
+                },
+                onOpenRevision = {
+                    activeTracker = TrackerRoute.REVISION
+                    currentTab = AppTab.TRACKERS
+                },
+                onCheckInHabit = {
+                    viewModel.markCleanToday("")
+                },
+                onOpenVoiceAi = {
+                    currentTab = AppTab.AI
+                },
+                onOpenTrackersHub = {
+                    activeTracker = TrackerRoute.HUB
+                    currentTab = AppTab.TRACKERS
+                }
+            )
         }
     }
 }

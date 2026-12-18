@@ -349,7 +349,17 @@ class LifeLedgerDomainTest {
                 os.viewKanban, os.viewCalendar, os.fieldDropdown, os.fieldMultiSelect,
                 os.fieldAttachment, os.fieldRelation, os.fieldFormula,
                 os.aiPrivacyTitle, os.aiProposalTitle, os.aiApproveAction, os.aiDismissAction,
-                os.dataManagementSection, os.encryptedBackupButton, os.autoBackupsTitle, os.trashTitle
+                os.dataManagementSection, os.encryptedBackupButton, os.autoBackupsTitle, os.trashTitle,
+                os.voiceStartButton, os.voiceStopButton, os.voiceCancelButton, os.voiceRecordingLabel,
+                os.voiceTranscribingLabel, os.voicePermissionDenied, os.voiceEmptyTranscript, os.voiceDictateHint,
+                os.lifeScoreTitle, os.lifeScoreNoData, os.lifeScoreExplainer, os.lifeScoreActivePillars,
+                os.lifeScoreUnlogged, os.lifeScorePillarTasks, os.lifeScorePillarGoals, os.lifeScorePillarHabits,
+                os.lifeScorePillarStudy, os.lifeScorePillarFinance, os.lifeScoreDisclaimer,
+                os.smartInsightsTitle, os.insightDataBadge, os.insightAiBadge, os.insightEmptyHint,
+                os.lifeOverviewTitle, os.globalSearchTitle, os.globalSearchHint, os.globalSearchEmpty,
+                os.quickAddTitle, os.quickAddSubtitle, os.quickAddGoal, os.quickAddRevision,
+                os.quickAddVoiceAi, os.savingsRateLabel, os.spendingBreakdownTitle, os.habitHeatmapTitle,
+                os.consistencyRateLabel, os.fitnessInfoNote, os.viewBreakdownAction, os.dailyProgressTitle
             )
             fields.forEach { text ->
                 assertTrue("Blank OS string in $lang", text.isNotBlank())
@@ -423,5 +433,206 @@ class LifeLedgerDomainTest {
         assertTrue(snap.personalMilestones.any { it.id == "gm1" })
         assertTrue(snap.recentActivities.isNotEmpty())
         assertTrue(snap.recentActivities.first().date >= snap.recentActivities.last().date)
+    }
+
+    @Test
+    fun geminiVoiceToText_validatesPayloadAndBuildsLanguagePrompts() {
+        assertTrue(com.example.ai.LifeLedgerAiService.validateAudioPayload(ByteArray(0), "audio/mp4").isFailure)
+        assertTrue(com.example.ai.LifeLedgerAiService.validateAudioPayload(byteArrayOf(1, 2, 3), "image/png").isFailure)
+        assertTrue(com.example.ai.LifeLedgerAiService.validateAudioPayload(ByteArray(19 * 1024 * 1024), "audio/mp4").isFailure)
+        assertTrue(com.example.ai.LifeLedgerAiService.validateAudioPayload(byteArrayOf(1, 2, 3, 4), "audio/mp4").isSuccess)
+
+        val jaPrompt = com.example.ai.LifeLedgerAiService.buildTranscriptionPrompt(AppLanguage.JA)
+        assertTrue(jaPrompt.contains("never Romaji"))
+        val zhPrompt = com.example.ai.LifeLedgerAiService.buildTranscriptionPrompt(AppLanguage.ZH)
+        assertTrue(zhPrompt.contains("never Pinyin"))
+        val arPrompt = com.example.ai.LifeLedgerAiService.buildTranscriptionPrompt(AppLanguage.AR)
+        assertTrue(arPrompt.contains("Arabic"))
+    }
+
+    @Test
+    fun lifeScoreBreakdown_emptyDataReturnsNullAndDoesNotPenalize() {
+        val snap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = emptyList(),
+            plannerBlocks = emptyList(),
+            cashflow = emptyList(),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = emptyList(),
+            habitLogs = emptyList(),
+            mediaItems = emptyList(),
+            goals = emptyList(),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(),
+            currentStreak = 0,
+            bestStreak = 0,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-18"
+        )
+        assertEquals(null, snap.lifeScoreBreakdown.overallScore)
+        assertEquals(0, snap.lifeScoreBreakdown.activePillarCount)
+        assertEquals(5, snap.lifeScoreBreakdown.totalPillars)
+        assertTrue(snap.lifeScoreBreakdown.pillars.all { !it.hasData && it.score == null })
+    }
+
+    @Test
+    fun lifeScoreBreakdown_partialDataWeightsOnlyActivePillars() {
+        val todos = listOf(
+            com.example.data.model.TodoItem(id = "t1", title = "A", dueDate = "2026-12-18", isCompleted = true),
+            com.example.data.model.TodoItem(id = "t2", title = "B", dueDate = "2026-12-18", isCompleted = false)
+        )
+        val snap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = todos,
+            plannerBlocks = emptyList(),
+            cashflow = emptyList(),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = emptyList(),
+            habitLogs = emptyList(),
+            mediaItems = emptyList(),
+            goals = emptyList(),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(),
+            currentStreak = 0,
+            bestStreak = 0,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-18"
+        )
+        assertEquals(1, snap.lifeScoreBreakdown.activePillarCount)
+        assertEquals(50, snap.lifeScoreBreakdown.overallScore)
+    }
+
+    @Test
+    fun lifeScoreBreakdown_fullDataCalculatesExpectedWeightedAverage() {
+        val snap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = listOf(
+                com.example.data.model.TodoItem(id = "t1", title = "Done", dueDate = "2026-12-18", isCompleted = true)
+            ),
+            plannerBlocks = emptyList(),
+            cashflow = listOf(
+                CashflowEntry(id = "c1", date = "2026-12-18", type = "INCOME", partyOrItem = "Pay", amount = 1000.0),
+                CashflowEntry(id = "c2", date = "2026-12-18", type = "EXPENSE", partyOrItem = "Food", amount = 500.0)
+            ),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = listOf(
+                RevisionBlock(id = "r1", date = "2026-12-18", dayLabel = "Fri", subject = "Math", topic = "Algebra", isCompleted = true)
+            ),
+            habitLogs = listOf(
+                HabitLog(date = "2026-12-18", status = "CLEAN")
+            ),
+            mediaItems = emptyList(),
+            goals = listOf(
+                com.example.data.model.Goal(id = "g1", title = "Goal", targetValue = 10.0, currentValue = 10.0, isCompleted = true)
+            ),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(),
+            currentStreak = 1,
+            bestStreak = 1,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-18"
+        )
+        assertEquals(5, snap.lifeScoreBreakdown.activePillarCount)
+        assertTrue(snap.lifeScoreBreakdown.overallScore != null && snap.lifeScoreBreakdown.overallScore!! >= 85)
+        assertEquals(50.0, snap.savingsRatePct!!, 0.01)
+    }
+
+    @Test
+    fun smartInsights_emptyDataProducesZeroInsights_andRealDataProducesAccurateAlerts() {
+        val emptySnap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = emptyList(),
+            plannerBlocks = emptyList(),
+            cashflow = emptyList(),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = emptyList(),
+            habitLogs = emptyList(),
+            mediaItems = emptyList(),
+            goals = emptyList(),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(),
+            currentStreak = 0,
+            bestStreak = 0,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-18"
+        )
+        assertTrue(emptySnap.smartInsights.isEmpty())
+
+        val richSnap = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = listOf(
+                com.example.data.model.TodoItem(id = "t1", title = "Task 1", dueDate = "2026-12-19", isCompleted = false)
+            ),
+            plannerBlocks = emptyList(),
+            cashflow = listOf(
+                CashflowEntry(id = "c1", date = "2026-12-10", type = "INCOME", partyOrItem = "Salary", amount = 1000.0),
+                CashflowEntry(id = "c2", date = "2026-12-11", type = "EXPENSE", partyOrItem = "Rent", amount = 950.0)
+            ),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = emptyList(),
+            habitLogs = listOf(HabitLog(date = "2026-12-18", status = "CLEAN")),
+            mediaItems = emptyList(),
+            goals = listOf(
+                com.example.data.model.Goal(id = "g1", title = "Finish book", targetValue = 10.0, currentValue = 2.0, deadline = "2026-12-20")
+            ),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(defaultCurrency = "USD"),
+            currentStreak = 14,
+            bestStreak = 14,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.THIRTY_DAYS),
+            todayIso = "2026-12-18"
+        )
+        assertTrue(richSnap.smartInsights.isNotEmpty())
+        assertTrue(richSnap.smartInsights.all { it.sourceTag == "DATA" })
+    }
+
+    @Test
+    fun globalSearchEngine_filtersByQueryAndCategoryAcrossModules() {
+        val state = com.example.ui.LifeLedgerUiState(
+            todos = listOf(com.example.data.model.TodoItem(id = "t1", title = "Buy Kyoto Rail Pass", category = "Travel")),
+            goals = listOf(com.example.data.model.Goal(id = "g1", title = "Learn Japanese N3", targetValue = 100.0, currentValue = 40.0)),
+            cashflowEntries = listOf(CashflowEntry(id = "c1", date = "2026-12-18", type = "EXPENSE", partyOrItem = "Ramen Dinner", amount = 18.0))
+        )
+        val kyoto = com.example.ui.components.GlobalSearchEngine.search(state, query = "kyoto")
+        assertEquals(1, kyoto.size)
+        assertEquals("TASKS", kyoto.first().category)
+
+        val goalsOnly = com.example.ui.components.GlobalSearchEngine.search(state, query = "", categoryFilter = "GOALS")
+        assertEquals(1, goalsOnly.size)
+        assertEquals("g1", goalsOnly.first().targetId)
+    }
+
+    @Test
+    fun habitHeatmapMatrix_generates84DaysEndingAtTargetDate() {
+        val logs = listOf(
+            HabitLog(date = "2026-12-18", status = "CLEAN"),
+            HabitLog(date = "2026-12-17", status = "RELAPSE")
+        )
+        val matrix = com.example.ui.components.buildHabitHeatmapMatrix(logs = logs, endDateIso = "2026-12-18", weeks = 12)
+        assertEquals(12, matrix.size)
+        assertEquals(84, matrix.flatten().size)
+        val lastCell = matrix.last().last()
+        assertEquals("2026-12-18", lastCell.isoDate)
+        assertEquals("CLEAN", lastCell.status)
     }
 }

@@ -73,6 +73,10 @@ import com.example.ui.LifeLedgerViewModel
 import com.example.ui.components.PinToggleIconButton
 import com.example.ui.components.RenameItemDialog
 import com.example.ui.components.SectionCard
+import com.example.ui.components.VoiceInputUiState
+import com.example.ui.components.VoiceMicIconButton
+import com.example.ui.components.VoiceStatusBanner
+import com.example.ui.components.rememberVoiceInputController
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 
@@ -97,9 +101,21 @@ fun AiScreen(
 ) {
     val strings = LocalAppStrings.current
     var promptInput by rememberSaveable { mutableStateOf("") }
+    var voiceBaseText by remember { mutableStateOf("") }
     var renamingPrompt by remember { mutableStateOf<SavedAiPrompt?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    val voiceController = rememberVoiceInputController(
+        language = state.settings.language,
+        onTranscriptUpdate = { transcript, _ ->
+            promptInput = if (voiceBaseText.isBlank()) {
+                transcript
+            } else {
+                "$voiceBaseText $transcript"
+            }
+        }
+    )
 
     val savedPrompts = remember(state.settings.savedAiPromptsJson) {
         state.settings.savedAiPrompts()
@@ -415,6 +431,9 @@ fun AiScreen(
             }
         }
 
+        // Live Voice Recording / Transcribing / Error Banner
+        VoiceStatusBanner(controller = voiceController)
+
         // Composer Row
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -443,15 +462,33 @@ fun AiScreen(
                     Icon(Icons.Outlined.BookmarkAdd, contentDescription = strings.savePromptLabel)
                 }
             }
+            VoiceMicIconButton(
+                controller = voiceController.copy(
+                    onToggle = {
+                        if (voiceController.state !is VoiceInputUiState.Recording &&
+                            voiceController.state !is VoiceInputUiState.Transcribing
+                        ) {
+                            voiceBaseText = promptInput.trim()
+                        }
+                        voiceController.onToggle()
+                    }
+                ),
+                enabled = !chatState.isStreaming,
+                testTag = "ai_voice_mic_button"
+            )
             FilledIconButton(
                 onClick = {
                     val toSend = promptInput.trim()
                     if (toSend.isNotEmpty()) {
                         promptInput = ""
+                        voiceBaseText = ""
                         onSendMessage(toSend)
                     }
                 },
-                enabled = promptInput.isNotBlank() && !chatState.isStreaming,
+                enabled = promptInput.isNotBlank() &&
+                    !chatState.isStreaming &&
+                    voiceController.state !is VoiceInputUiState.Recording &&
+                    voiceController.state !is VoiceInputUiState.Transcribing,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("ai_send_button")

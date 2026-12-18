@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -53,11 +54,14 @@ import com.example.data.model.PinnedItem
 import com.example.data.prefs.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
-import com.example.ui.components.CashflowBarChart
+import androidx.compose.material3.Surface
+import com.example.ui.components.CategoryDonutChart
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.CurrencySelectorField
 import com.example.ui.components.DatePickerField
+import com.example.ui.components.DonutSlice
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.EnhancedBarComparisonChart
 import com.example.ui.components.InputSanitizers
 import com.example.ui.components.MoveUpDownButtons
 import com.example.ui.components.PinToggleIconButton
@@ -66,8 +70,10 @@ import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
 import com.example.ui.components.TrackerViewSwitcher
+import com.example.ui.theme.CoralAccent
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.WarmAmberSecondary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,7 +135,29 @@ fun BudgetLedgerScreen(
             // Summary Card
             item {
                 SectionCard {
-                    Text(strings.trackerBudgetTitle, style = MaterialTheme.typography.headlineSmall)
+                    val savingsRate = if (totalIncome > 0.0) ((totalIncome - totalExpense) / totalIncome) * 100.0 else null
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.trackerBudgetTitle, style = MaterialTheme.typography.headlineSmall)
+                        if (savingsRate != null) {
+                            val srColor = if (savingsRate >= 0) EmeraldSuccess else CrimsonError
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = srColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "${strings.os.savingsRateLabel}: ${String.format(Locale.US, "%.0f%%", savingsRate)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = srColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
@@ -150,8 +178,14 @@ fun BudgetLedgerScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    CashflowBarChart(incomeTotal = totalIncome, expenseTotal = totalExpense)
+                    Spacer(Modifier.height(12.dp))
+                    EnhancedBarComparisonChart(
+                        incomeTotal = totalIncome,
+                        expenseTotal = totalExpense,
+                        incomeLabel = strings.incomeLabel,
+                        expenseLabel = strings.expenseLabel,
+                        currency = cur
+                    )
                 }
             }
 
@@ -249,7 +283,7 @@ fun BudgetLedgerScreen(
                                         onMoveDown = { onMoveBudgetRule(rule, 1) }
                                     )
                                     IconButton(onClick = { renamingRule = rule }) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = strings.renameLabel)
+                                        Icon(Icons.Outlined.DriveFileRenameOutline, contentDescription = strings.renameLabel)
                                     }
                                     IconButton(onClick = { editingRule = rule; showAddRuleDialog = true }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = strings.editButton)
@@ -296,20 +330,21 @@ fun BudgetLedgerScreen(
             } else if (viewMode == TrackerViewMode.CHART) {
                 item {
                     SectionCard {
-                        Text(strings.viewChart, style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(10.dp))
+                        Text(strings.os.spendingBreakdownTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
                         val byCategory = filtered.groupBy { it.category.ifBlank { "General" } }
-                        val maxCat = byCategory.values.maxOfOrNull { list -> list.sumOf { it.amount } }?.coerceAtLeast(1.0) ?: 1.0
-                        byCategory.forEach { (cat, list) ->
-                            val sum = list.sumOf { it.amount }
-                            Text("$cat: ${String.format(Locale.US, "%,.0f", sum)} $cur", style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(3.dp))
-                            LinearProgressIndicator(
-                                progress = { (sum / maxCat).toFloat().coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
+                        val palette = listOf(CoralAccent, WarmAmberSecondary, Color(0xFF2563EB), Color(0xFF7C3AED), EmeraldSuccess, CrimsonError)
+                        val slices = byCategory.entries
+                            .map { (cat, list) -> cat to list.sumOf { it.amount } }
+                            .sortedByDescending { it.second }
+                            .take(6)
+                            .mapIndexed { idx, (cat, sum) -> DonutSlice(cat, sum, palette[idx % palette.size]) }
+                        val totalFiltered = filtered.sumOf { it.amount }
+                        CategoryDonutChart(
+                            slices = slices,
+                            centerLabel = cur,
+                            centerValue = String.format(Locale.US, "%,.0f", totalFiltered)
+                        )
                     }
                 }
             } else {

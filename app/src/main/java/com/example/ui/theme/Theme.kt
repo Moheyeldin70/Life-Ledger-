@@ -78,9 +78,15 @@ private fun colorSchemeFor(palette: AccentPalette, isDark: Boolean): ColorScheme
                 onBackground = Color(0xFFF8FAFC),
                 surface = NavyOrangeSurfaceDark,
                 onSurface = Color(0xFFF8FAFC),
+                surfaceContainerLowest = NavyOrangeSurfaceLowestDark,
+                surfaceContainerLow = NavyOrangeSurfaceLowDark,
+                surfaceContainer = NavyOrangeSurfaceContainerDark,
+                surfaceContainerHigh = NavyOrangeSurfaceHighDark,
+                surfaceContainerHighest = NavyOrangeSurfaceHighestDark,
                 surfaceVariant = NavyOrangeSurfaceVariantDark,
-                onSurfaceVariant = Color(0xFFA5B4CE),
-                outline = NavyOrangeOutlineDark
+                onSurfaceVariant = Color(0xFFA8B7D0),
+                outline = NavyOrangeOutlineDark,
+                outlineVariant = NavyOrangeOutlineVariantDark
             )
         } else {
             OceanTealLight.copy(
@@ -97,11 +103,17 @@ private fun colorSchemeFor(palette: AccentPalette, isDark: Boolean): ColorScheme
                 onTertiaryContainer = Color(0xFF1E3A8A),
                 background = NavyOrangeBgLight,
                 onBackground = Color(0xFF0F172A),
-                surface = Color.White,
+                surface = NavyOrangeSurfaceLowestLight,
                 onSurface = Color(0xFF0F172A),
+                surfaceContainerLowest = NavyOrangeSurfaceLowestLight,
+                surfaceContainerLow = NavyOrangeSurfaceLowLight,
+                surfaceContainer = NavyOrangeSurfaceContainerLight,
+                surfaceContainerHigh = NavyOrangeSurfaceHighLight,
+                surfaceContainerHighest = NavyOrangeSurfaceHighestLight,
                 surfaceVariant = NavyOrangeSurfaceVariantLight,
                 onSurfaceVariant = Color(0xFF475569),
-                outline = Color(0xFFCBD5E1)
+                outline = NavyOrangeOutlineLight,
+                outlineVariant = NavyOrangeOutlineVariantLight
             )
         }
         AccentPalette.OCEAN_TEAL -> if (isDark) OceanTealDark else OceanTealLight

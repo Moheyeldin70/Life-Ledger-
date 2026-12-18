@@ -52,6 +52,7 @@ import com.example.data.model.TodoItem
 import com.example.data.model.TodoSortMode
 import com.example.data.model.TodoSubtask
 import com.example.data.model.TodoViewStyle
+import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.UserSettings
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.DatePickerField
@@ -59,6 +60,10 @@ import com.example.ui.components.InputSanitizers
 import com.example.ui.components.MoveUpDownButtons
 import com.example.ui.components.RenameItemDialog
 import com.example.ui.components.TimePickerField
+import com.example.ui.components.VoiceInputUiState
+import com.example.ui.components.VoiceMicIconButton
+import com.example.ui.components.VoiceStatusBanner
+import com.example.ui.components.rememberVoiceInputController
 import com.example.ui.theme.CrimsonError
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,6 +75,7 @@ import java.util.UUID
 fun TodoEditorDialog(
     initial: TodoItem?,
     categories: List<String>,
+    language: AppLanguage = AppLanguage.EN,
     onAddCategory: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (TodoItem) -> Unit
@@ -77,6 +83,7 @@ fun TodoEditorDialog(
     val strings = LocalAppStrings.current
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     var title by remember { mutableStateOf(initial?.title ?: "") }
+    var titleVoiceBase by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(initial?.category ?: categories.firstOrNull() ?: "Personal") }
     var priority by remember { mutableStateOf(initial?.priority ?: "Medium") }
     var dueDate by remember { mutableStateOf(initial?.dueDate ?: today) }
@@ -88,6 +95,13 @@ fun TodoEditorDialog(
             if (initial != null) addAll(OrganizationCodec.parseSubtasksJson(initial.subtasksJson))
         }
     }
+
+    val titleVoiceController = rememberVoiceInputController(
+        language = language,
+        onTranscriptUpdate = { transcript, _ ->
+            title = if (titleVoiceBase.isBlank()) transcript else "$titleVoiceBase $transcript"
+        }
+    )
 
     val allCategoryChoices = remember(categories, category) {
         (categories + category).filter { it.isNotBlank() }.distinct()
@@ -101,13 +115,33 @@ fun TodoEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(strings.productLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("todo_title_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(strings.productLabel) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("todo_title_input")
+                    )
+                    VoiceMicIconButton(
+                        controller = titleVoiceController.copy(
+                            onToggle = {
+                                if (titleVoiceController.state !is VoiceInputUiState.Recording &&
+                                    titleVoiceController.state !is VoiceInputUiState.Transcribing
+                                ) {
+                                    titleVoiceBase = title.trim()
+                                }
+                                titleVoiceController.onToggle()
+                            }
+                        ),
+                        testTag = "todo_voice_mic_button"
+                    )
+                }
+                VoiceStatusBanner(controller = titleVoiceController)
                 DatePickerField(
                     value = dueDate,
                     onValueChange = { dueDate = it },

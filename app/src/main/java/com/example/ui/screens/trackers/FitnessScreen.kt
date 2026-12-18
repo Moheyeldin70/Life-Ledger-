@@ -57,7 +57,10 @@ import com.example.ui.components.SectionCard
 import com.example.ui.components.SpreadsheetTableCard
 import com.example.ui.components.TrackerViewMode
 import com.example.ui.components.TrackerViewSwitcher
-import com.example.ui.components.TrendSparkChart
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import com.example.ui.components.SmoothTrendChart
 import com.example.ui.theme.CoralAccent
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
@@ -193,13 +196,22 @@ fun FitnessScreen(
             } else if (viewMode == TrackerViewMode.CHART) {
                 item {
                     SectionCard {
-                        Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
+                        Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
                         if (sortedAsc.size >= 2) {
-                            TrendSparkChart(values = sortedAsc.map { it.weightKg }, lineColor = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(8.dp))
-                            Text("${strings.bodyFatLabel} % Trend", style = MaterialTheme.typography.titleSmall, color = CoralAccent)
-                            TrendSparkChart(values = sortedAsc.map { it.bodyFatPercent }, lineColor = CoralAccent)
+                            SmoothTrendChart(
+                                values = sortedAsc.map { it.weightKg },
+                                lineColor = MaterialTheme.colorScheme.primary,
+                                valueFormatter = { String.format(Locale.US, "%.1f kg", it) }
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text("${strings.bodyFatLabel} % Trend", style = MaterialTheme.typography.titleSmall, color = CoralAccent, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(6.dp))
+                            SmoothTrendChart(
+                                values = sortedAsc.map { it.bodyFatPercent },
+                                lineColor = CoralAccent,
+                                valueFormatter = { String.format(Locale.US, "%.1f%%", it) }
+                            )
                         } else {
                             Text(strings.emptyStateMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -229,9 +241,13 @@ fun FitnessScreen(
                 if (sortedAsc.size >= 2) {
                     item {
                         SectionCard {
-                            Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(6.dp))
-                            TrendSparkChart(values = sortedAsc.map { it.weightKg }, lineColor = MaterialTheme.colorScheme.primary)
+                            Text("${strings.currentWeight} Trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            SmoothTrendChart(
+                                values = sortedAsc.map { it.weightKg },
+                                lineColor = MaterialTheme.colorScheme.primary,
+                                valueFormatter = { String.format(Locale.US, "%.1f kg", it) }
+                            )
                         }
                     }
                 }
@@ -270,6 +286,31 @@ fun FitnessScreen(
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteButton, tint = CrimsonError)
                             }
                         }
+                    }
+                }
+            }
+            item {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().testTag("fitness_info_note")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = strings.os.fitnessInfoNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

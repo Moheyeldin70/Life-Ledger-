@@ -54,9 +54,15 @@ import com.example.data.model.TodoItem
 import com.example.domain.TimelineEvent
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
+import com.example.ui.components.AnimatedProgressCapsule
+import com.example.ui.components.CategoryDonutChart
+import com.example.ui.components.DonutSlice
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KpiTile
+import com.example.ui.components.LifeScoreRing
 import com.example.ui.components.SectionCard
+import com.example.ui.components.SmoothTrendChart
+import com.example.ui.theme.CoralAccent
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
@@ -223,6 +229,74 @@ internal fun InsightsIntelligenceSection(
     val cur = state.settings.defaultCurrency.ifBlank { "EGP" }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Life Score Transparent Pillar Summary
+        val breakdown = intel.lifeScoreBreakdown
+        SectionCard(modifier = Modifier.testTag("insights_life_score_card")) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LifeScoreRing(
+                    score = breakdown.overallScore,
+                    activePillars = breakdown.activePillarCount,
+                    totalPillars = breakdown.totalPillars,
+                    size = 82.dp,
+                    strokeWidth = 8.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(strings.os.lifeScoreTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (breakdown.overallScore == null) strings.os.lifeScoreNoData else strings.os.lifeScoreExplainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${breakdown.activePillarCount}/${breakdown.totalPillars} ${strings.os.lifeScoreActivePillars}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            breakdown.pillars.forEach { p ->
+                val pLabel = when (p.key) {
+                    "TASKS" -> strings.os.lifeScorePillarTasks
+                    "GOALS" -> strings.os.lifeScorePillarGoals
+                    "HABITS" -> strings.os.lifeScorePillarHabits
+                    "STUDY" -> strings.os.lifeScorePillarStudy
+                    "FINANCE" -> strings.os.lifeScorePillarFinance
+                    else -> p.key
+                }
+                val barColor = when {
+                    p.score == null -> MaterialTheme.colorScheme.outlineVariant
+                    p.score >= 75 -> EmeraldSuccess
+                    p.score >= 45 -> WarmAmberSecondary
+                    else -> CrimsonError
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(pLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    AnimatedProgressCapsule(
+                        progress = ((p.score ?: 0) / 100f).coerceIn(0f, 1f),
+                        color = barColor,
+                        height = 6.dp,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                    )
+                    Text(
+                        text = p.score?.let { "$it%" } ?: "—",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (p.score != null) barColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         // Weekly Summary & Monthly Report highlight tiles
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KpiTile(
@@ -282,42 +356,57 @@ internal fun InsightsIntelligenceSection(
             SectionCard {
                 Text(strings.os.weeklyLifeSummary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
+                if (intel.weeklyTrend.size >= 2) {
+                    SmoothTrendChart(
+                        values = intel.weeklyTrend.map { (it.completedTasks + it.completedRevisions).toDouble() },
+                        lineColor = MaterialTheme.colorScheme.primary,
+                        valueFormatter = { String.format(Locale.US, "%.0f", it) }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
                 intel.weeklyTrend.forEach { bucket ->
                     val score = bucket.completedTasks + bucket.completedRevisions
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(bucket.weekLabel, style = MaterialTheme.typography.bodySmall)
-                        Text("${bucket.completedTasks} tasks • ${bucket.completedRevisions} study", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${bucket.completedTasks} • ${bucket.completedRevisions}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    LinearProgressIndicator(
-                        progress = { (score.toFloat() / maxItems.toFloat()).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                    AnimatedProgressCapsule(
+                        progress = (score.toFloat() / maxItems.toFloat()).coerceIn(0f, 1f),
+                        color = MaterialTheme.colorScheme.primary,
+                        height = 6.dp
                     )
                     Spacer(Modifier.height(6.dp))
                 }
             }
         }
 
-        // Top Spending Categories
+        // Top Spending Categories (Donut Chart)
         if (intel.topSpendingCategories.isNotEmpty()) {
+            val slicePalette = listOf(
+                CoralAccent,
+                WarmAmberSecondary,
+                Color(0xFF2563EB),
+                Color(0xFF7C3AED),
+                EmeraldSuccess,
+                CrimsonError
+            )
+            val slices = intel.topSpendingCategories.take(6).mapIndexed { idx, cat ->
+                DonutSlice(
+                    label = cat.category,
+                    value = cat.amount,
+                    color = slicePalette[idx % slicePalette.size]
+                )
+            }
+            val totalCats = intel.topSpendingCategories.sumOf { it.amount }
             SectionCard {
-                Text("${strings.expenseLabel} (${intel.startDateIso} → ${intel.endDateIso})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                intel.topSpendingCategories.take(5).forEach { cat ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(cat.category, style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            "${String.format(Locale.US, "%.0f", cat.amount)} $cur (${String.format(Locale.US, "%.0f", cat.sharePercent)}%)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CrimsonError
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { (cat.sharePercent / 100.0).toFloat().coerceIn(0f, 1f) },
-                        color = CrimsonError,
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                    )
-                    Spacer(Modifier.height(6.dp))
-                }
+                Text(strings.os.spendingBreakdownTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("${intel.startDateIso} → ${intel.endDateIso}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                CategoryDonutChart(
+                    slices = slices,
+                    centerLabel = cur,
+                    centerValue = String.format(Locale.US, "%,.0f", totalCats)
+                )
             }
         }
 

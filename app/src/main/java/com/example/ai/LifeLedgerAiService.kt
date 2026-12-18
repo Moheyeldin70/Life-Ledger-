@@ -18,6 +18,8 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
@@ -65,7 +67,40 @@ class LifeLedgerAiService {
         private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private const val MAX_INLINE_AUDIO_BYTES = 18 * 1024 * 1024
         private val PROPOSAL_REGEX = Regex("\\[ACTION_PROPOSAL]\\s*(\\{[\\s\\S]*?\\})\\s*\\[/ACTION_PROPOSAL]")
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+
+        fun validateAudioPayload(audioBytes: ByteArray, mimeType: String): Result<Unit> {
+            if (audioBytes.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Audio recording is empty."))
+            }
+            if (audioBytes.size > MAX_INLINE_AUDIO_BYTES) {
+                return Result.failure(IllegalArgumentException("Audio recording exceeds the 18 MB limit."))
+            }
+            if (!mimeType.startsWith("audio/")) {
+                return Result.failure(IllegalArgumentException("Unsupported audio MIME type: $mimeType"))
+            }
+            return Result.success(Unit)
+        }
+
+        fun buildTranscriptionPrompt(language: AppLanguage): String {
+            val langHint = when (language) {
+                AppLanguage.EN -> "English (or the exact language spoken in the audio)"
+                AppLanguage.AR -> "Arabic (العربية) if Arabic is spoken, otherwise the exact spoken language"
+                AppLanguage.JA -> "Japanese using natural Kanji/Kana (never Romaji) if Japanese is spoken, otherwise the exact spoken language"
+                AppLanguage.FR -> "French (Français) if French is spoken, otherwise the exact spoken language"
+                AppLanguage.ES -> "Spanish (Español) if Spanish is spoken, otherwise the exact spoken language"
+                AppLanguage.DE -> "German (Deutsch) if German is spoken, otherwise the exact spoken language"
+                AppLanguage.TR -> "Turkish (Türkçe) if Turkish is spoken, otherwise the exact spoken language"
+                AppLanguage.ZH -> "Simplified Chinese using Hanzi (never Pinyin) if Chinese is spoken, otherwise the exact spoken language"
+            }
+            return "Transcribe the spoken words in this audio accurately with natural punctuation. " +
+                "Preferred language context: $langHint. " +
+                "Return ONLY the transcribed text with no intro, quotes, timestamps, or commentary. " +
+                "If the audio contains no intelligible speech, return an empty response."
+        }
 
         fun parseActionProposal(rawText: String): Pair<String, AiActionProposal?> {
             val match = PROPOSAL_REGEX.find(rawText) ?: return rawText.trim() to null
@@ -136,6 +171,61 @@ class LifeLedgerAiService {
         )
     }
 
+    private val transcriptionSystemPrompt: Content by lazy {
+        content {
+            text(
+                "You are a precise speech-to-text transcription engine. " +
+                    "Output only the exact words spoken with clean punctuation. " +
+                    "Do not answer questions, do not add explanations, and do not wrap output in quotes or markdown."
+            )
+        }
+    }
+
+    private val primaryTranscriberModel: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = generationConfig {
+                temperature = 0.1f
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            systemInstruction = transcriptionSystemPrompt
+        )
+    }
+
+    private val fallbackTranscriberModel: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = generationConfig {
+                temperature = 0.1f
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = transcriptionSystemPrompt
+        )
+    }
+
+    fun streamTranscribeAudio(
+        audioBytes: ByteArray,
+        mimeType: String = "audio/mp4",
+        language: AppLanguage = AppLanguage.EN
+    ): Flow<String> = flow {
+        validateAudioPayload(audioBytes, mimeType).getOrThrow()
+        val promptContent = content {
+            inlineData(audioBytes, mimeType)
+            text(buildTranscriptionPrompt(language))
+        }
+        streamWithFailover(
+            primaryBlock = { primaryTranscriberModel.generateContentStream(promptContent) },
+            fallbackBlock = { fallbackTranscriberModel.generateContentStream(promptContent) },
+            collector = { chunk -> emit(chunk) }
+        )
+    }
+
     fun streamDailyBrief(state: LifeLedgerUiState): Flow<String> = flow {
         val langName = languageDirective(state.settings.language)
         val contextSummary = buildWorkspaceContextSummary(state, state.settings.aiPermissions)
@@ -203,7 +293,11 @@ class LifeLedgerAiService {
                 }
             }
         } catch (t: Throwable) {
-            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            if (t is TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+            } else if (t is CancellationException) {
+                throw t
+            }
             if (accumulated.isNotEmpty() || !isTransientFailure(t)) throw t
 
             val fallbackAccumulated = StringBuilder()
@@ -224,11 +318,21 @@ class LifeLedgerAiService {
             return true
         }
         if (t is ServerException) {
-            val msg = t.message.orEmpty()
-            if (msg.contains("429") || msg.contains("503") || msg.contains("504") ||
-                msg.contains("UNAVAILABLE", ignoreCase = true) ||
-                msg.contains("DEADLINE_EXCEEDED", ignoreCase = true) ||
-                msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true)
+            val msg = t.message.orEmpty().lowercase(Locale.US)
+            if ("app check" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
+                return false
+            }
+            if (TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                msg.contains("unavailable") ||
+                msg.contains("overloaded") ||
+                msg.contains("high demand") ||
+                msg.contains("deadline exceeded") ||
+                msg.contains("deadline_exceeded") ||
+                msg.contains("resource exhausted") ||
+                msg.contains("resource_exhausted") ||
+                msg.contains("quota") ||
+                msg.contains("rate limit") ||
+                msg.contains("too many requests")
             ) {
                 return true
             }

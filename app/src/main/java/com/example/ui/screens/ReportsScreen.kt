@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,7 +57,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ fun ReportsScreen(
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     var selectedPeriod by remember(state.settings.defaultReportPeriod) {
@@ -237,7 +240,10 @@ fun ReportsScreen(
 
                 Spacer(Modifier.height(12.dp))
                 Button(
-                    onClick = { onGenerateReport(selectedPeriod, selectedMode, refDate) },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onGenerateReport(selectedPeriod, selectedMode, refDate)
+                    },
                     enabled = !state.isGeneratingPdf && InputSanitizers.isValidIsoDate(refDate),
                     modifier = Modifier.fillMaxWidth().testTag("generate_pdf_button")
                 ) {
@@ -353,7 +359,7 @@ fun ReportsScreen(
                             onClick = { renamingReport = report to displayTitle },
                             modifier = Modifier.testTag("rename_report_button_${report.id}")
                         ) {
-                            Icon(Icons.Outlined.Edit, contentDescription = strings.renameLabel, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.DriveFileRenameOutline, contentDescription = strings.renameLabel, modifier = Modifier.size(18.dp))
                         }
                     }
                     Spacer(Modifier.height(4.dp))

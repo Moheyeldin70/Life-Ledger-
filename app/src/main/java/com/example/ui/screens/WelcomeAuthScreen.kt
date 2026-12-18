@@ -151,9 +151,9 @@ fun WelcomeAuthScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF082032),
-                        Color(0xFF164E63),
-                        Color(0xFF0B1120)
+                        Color(0xFF080E1A),
+                        Color(0xFF101A2E),
+                        Color(0xFF1A2844)
                     )
                 )
             )
@@ -162,12 +162,12 @@ fun WelcomeAuthScreen(
         // Ambient background shapes
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
-                color = Color(0x18FBBF24),
+                color = Color(0x1CFB923C),
                 radius = size.minDimension * 0.48f,
                 center = Offset(size.width * 0.88f, size.height * 0.14f)
             )
             drawCircle(
-                color = Color(0x1667E8F9),
+                color = Color(0x14FDBA74),
                 radius = size.minDimension * 0.36f,
                 center = Offset(size.width * 0.12f, size.height * 0.85f)
             )
@@ -196,17 +196,18 @@ fun WelcomeAuthScreen(
                         label = {
                             Text(
                                 text = lang.nativeLabel,
-                                color = if (currentLanguage == lang) Color(0xFF083344) else Color.White
+                                color = if (currentLanguage == lang) Color(0xFF080E1A) else Color.White,
+                                fontWeight = if (currentLanguage == lang) FontWeight.Bold else FontWeight.Normal
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF67E8F9),
-                            containerColor = Color.White.copy(alpha = 0.12f)
+                            selectedContainerColor = Color(0xFFFB923C),
+                            containerColor = Color.White.copy(alpha = 0.10f)
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = currentLanguage == lang,
-                            borderColor = Color.White.copy(alpha = 0.28f)
+                            borderColor = Color.White.copy(alpha = 0.24f)
                         ),
                         modifier = Modifier.testTag("auth_lang_${lang.code}")
                     )
@@ -235,10 +236,10 @@ fun WelcomeAuthScreen(
                         drawArc(
                             brush = Brush.sweepGradient(
                                 listOf(
-                                    Color(0xFFFBBF24),
-                                    Color(0xFF67E8F9),
+                                    Color(0xFFFB923C),
+                                    Color(0xFFFDBA74),
                                     Color.Transparent,
-                                    Color(0xFFFBBF24)
+                                    Color(0xFFEA580C)
                                 )
                             ),
                             startAngle = haloRotation,
@@ -249,8 +250,8 @@ fun WelcomeAuthScreen(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFF144D61),
-                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.25f)),
+                        color = Color(0xFF131F36),
+                        border = BorderStroke(2.dp, Color(0x66FB923C)),
                         shadowElevation = 10.dp,
                         modifier = Modifier.size(102.dp)
                     ) {
@@ -285,7 +286,7 @@ fun WelcomeAuthScreen(
                         Text(
                             text = strings.authTagline,
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFFCFFAFE),
+                            color = Color(0xFFFDBA74),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -342,7 +343,7 @@ fun WelcomeAuthScreen(
                             enabled = !isSigningIn,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF164E63),
+                                containerColor = Color(0xFFEA580C),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier

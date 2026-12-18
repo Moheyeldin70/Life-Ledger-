@@ -1,15 +1,27 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -34,22 +46,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.example.i18n.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -396,9 +426,12 @@ fun TimePickerField(
 
     if (showDialog) {
         val (initHour, initMinute) = remember(value) { InputSanitizers.parseHourMinute(value) }
-        val timePickerState = rememberTimePickerState(
-            initialHour = initHour,
-            initialMinute = initMinute,
+        var selectedHour by remember(value) { mutableIntStateOf(initHour) }
+        var selectedMinute by remember(value) { mutableIntStateOf(initMinute) }
+        var selectingHour by remember { mutableStateOf(true) }
+        val timeInputState = rememberTimePickerState(
+            initialHour = selectedHour,
+            initialMinute = selectedMinute,
             is24Hour = true
         )
         Dialog(
@@ -408,16 +441,16 @@ fun TimePickerField(
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 tonalElevation = 6.dp,
-                color = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .widthIn(min = 310.dp, max = 380.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .widthIn(min = 300.dp, max = 360.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
                         .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -425,8 +458,14 @@ fun TimePickerField(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(label, style = MaterialTheme.typography.titleLarge)
-                        IconButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
+                        Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = {
+                            if (useKeyboardInput) {
+                                selectedHour = timeInputState.hour
+                                selectedMinute = timeInputState.minute
+                            }
+                            useKeyboardInput = !useKeyboardInput
+                        }) {
                             Icon(
                                 imageVector = if (useKeyboardInput) Icons.Filled.Schedule else Icons.Filled.Keyboard,
                                 contentDescription = label
@@ -434,13 +473,46 @@ fun TimePickerField(
                         }
                     }
 
-                    if (useKeyboardInput) {
-                        TimeInput(state = timePickerState)
-                    } else {
-                        TimePicker(
-                            state = timePickerState,
-                            layoutType = TimePickerLayoutType.Vertical
-                        )
+                    // Keep numeric clock readout and analog dial LTR for universal geometric clarity
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        if (useKeyboardInput) {
+                            TimeInput(state = timeInputState)
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TimeReadoutBox(
+                                    text = String.format(Locale.US, "%02d", selectedHour),
+                                    selected = selectingHour,
+                                    onClick = { selectingHour = true }
+                                )
+                                Text(
+                                    text = ":",
+                                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                TimeReadoutBox(
+                                    text = String.format(Locale.US, "%02d", selectedMinute),
+                                    selected = !selectingHour,
+                                    onClick = { selectingHour = false }
+                                )
+                            }
+
+                            CustomAnalogClockDial(
+                                selectedHour = selectedHour,
+                                selectedMinute = selectedMinute,
+                                selectingHour = selectingHour,
+                                onHourSelected = { selectedHour = it },
+                                onMinuteSelected = { selectedMinute = it },
+                                onHourPickFinished = { selectingHour = false },
+                                modifier = Modifier
+                                    .size(252.dp)
+                                    .aspectRatio(1f)
+                            )
+                        }
                     }
 
                     Row(
@@ -450,16 +522,219 @@ fun TimePickerField(
                         TextButton(onClick = { showDialog = false }) {
                             Text(strings.cancelButton)
                         }
+                        Spacer(Modifier.width(4.dp))
                         TextButton(
                             onClick = {
-                                onValueChange(InputSanitizers.formatTime24(timePickerState.hour, timePickerState.minute))
+                                val h = if (useKeyboardInput) timeInputState.hour else selectedHour
+                                val m = if (useKeyboardInput) timeInputState.minute else selectedMinute
+                                onValueChange(InputSanitizers.formatTime24(h, m))
                                 showDialog = false
-                            }
+                            },
+                            modifier = Modifier.testTag("time_picker_save_button")
                         ) {
-                            Text(strings.saveButton)
+                            Text(strings.saveButton, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeReadoutBox(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(width = 86.dp, height = 68.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 36.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = fg
+        )
+    }
+}
+
+@Composable
+private fun CustomAnalogClockDial(
+    selectedHour: Int,
+    selectedMinute: Int,
+    selectingHour: Boolean,
+    onHourSelected: (Int) -> Unit,
+    onMinuteSelected: (Int) -> Unit,
+    onHourPickFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val dialBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val labelColor = MaterialTheme.colorScheme.onSurface
+    val innerLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val textMeasurer = rememberTextMeasurer()
+
+    fun updateFromOffset(offset: Offset, width: Float, height: Float) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val dx = offset.x - cx
+        val dy = offset.y - cy
+        val dist = hypot(dx, dy)
+        val radius = minOf(cx, cy)
+        val angleRad = atan2(dy, dx) + (PI / 2.0)
+        val deg = ((Math.toDegrees(angleRad) % 360.0) + 360.0) % 360.0
+
+        if (selectingHour) {
+            val step = ((deg / 30.0).roundToInt()) % 12
+            val isInner = dist < radius * 0.68f
+            val hour = if (isInner) {
+                if (step == 0) 0 else step + 12
+            } else {
+                if (step == 0) 12 else step
+            }
+            onHourSelected(hour.coerceIn(0, 23))
+        } else {
+            val min = ((deg / 6.0).roundToInt()) % 60
+            onMinuteSelected(min.coerceIn(0, 59))
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(selectingHour) {
+                detectTapGestures { pos ->
+                    updateFromOffset(pos, size.width.toFloat(), size.height.toFloat())
+                    if (selectingHour) onHourPickFinished()
+                }
+            }
+            .pointerInput(selectingHour) {
+                detectDragGestures(
+                    onDragStart = { pos ->
+                        updateFromOffset(pos, size.width.toFloat(), size.height.toFloat())
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        updateFromOffset(change.position, size.width.toFloat(), size.height.toFloat())
+                    },
+                    onDragEnd = {
+                        if (selectingHour) onHourPickFinished()
+                    }
+                )
+            }
+    ) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = minOf(cx, cy)
+        val outerR = radius * 0.82f
+        val innerR = radius * 0.52f
+        val badgeR = radius * 0.14f
+
+        // Circular dial face
+        drawCircle(color = dialBg, radius = radius, center = Offset(cx, cy))
+
+        // Hand target
+        val handAngleDeg: Double
+        val handRadius: Float
+        if (selectingHour) {
+            val isInner = selectedHour == 0 || selectedHour > 12
+            val pos = selectedHour % 12
+            handAngleDeg = pos * 30.0 - 90.0
+            handRadius = if (isInner) innerR else outerR
+        } else {
+            handAngleDeg = selectedMinute * 6.0 - 90.0
+            handRadius = outerR
+        }
+        val handRad = Math.toRadians(handAngleDeg)
+        val tip = Offset(
+            x = cx + (handRadius * cos(handRad)).toFloat(),
+            y = cy + (handRadius * sin(handRad)).toFloat()
+        )
+
+        drawLine(
+            color = primary,
+            start = Offset(cx, cy),
+            end = tip,
+            strokeWidth = 6f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = primary, radius = 9f, center = Offset(cx, cy))
+        drawCircle(color = primary, radius = badgeR, center = tip)
+
+        if (selectingHour) {
+            // Outer ring: 12, 1..11
+            for (i in 0 until 12) {
+                val h = if (i == 0) 12 else i
+                val rad = Math.toRadians(i * 30.0 - 90.0)
+                val x = cx + (outerR * cos(rad)).toFloat()
+                val y = cy + (outerR * sin(rad)).toFloat()
+                val isSelected = selectedHour == h
+                val measured = textMeasurer.measure(
+                    text = h.toString(),
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) onPrimary else labelColor
+                    )
+                )
+                drawText(
+                    measured,
+                    topLeft = Offset(x - measured.size.width / 2f, y - measured.size.height / 2f)
+                )
+            }
+            // Inner ring: 00, 13..23
+            for (i in 0 until 12) {
+                val h = if (i == 0) 0 else i + 12
+                val text = if (h == 0) "00" else h.toString()
+                val rad = Math.toRadians(i * 30.0 - 90.0)
+                val x = cx + (innerR * cos(rad)).toFloat()
+                val y = cy + (innerR * sin(rad)).toFloat()
+                val isSelected = selectedHour == h
+                val measured = textMeasurer.measure(
+                    text = text,
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) onPrimary else innerLabelColor
+                    )
+                )
+                drawText(
+                    measured,
+                    topLeft = Offset(x - measured.size.width / 2f, y - measured.size.height / 2f)
+                )
+            }
+        } else {
+            // Minute ring: 00, 05, 10 .. 55
+            for (i in 0 until 12) {
+                val m = i * 5
+                val text = String.format(Locale.US, "%02d", m)
+                val rad = Math.toRadians(i * 30.0 - 90.0)
+                val x = cx + (outerR * cos(rad)).toFloat()
+                val y = cy + (outerR * sin(rad)).toFloat()
+                val isSelected = selectedMinute == m
+                val measured = textMeasurer.measure(
+                    text = text,
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) onPrimary else labelColor
+                    )
+                )
+                drawText(
+                    measured,
+                    topLeft = Offset(x - measured.size.width / 2f, y - measured.size.height / 2f)
+                )
             }
         }
     }

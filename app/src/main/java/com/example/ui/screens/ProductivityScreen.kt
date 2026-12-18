@@ -755,6 +755,7 @@ fun ProductivityScreen(
         TodoEditorDialog(
             initial = editingTodo,
             categories = categories,
+            language = state.settings.language,
             onAddCategory = onAddTodoCategory,
             onDismiss = { showTodoDialog = false },
             onSave = {

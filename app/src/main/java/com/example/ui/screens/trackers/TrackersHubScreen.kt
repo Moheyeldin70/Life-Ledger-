@@ -73,6 +73,8 @@ import com.example.data.model.PinnedItem
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.LifeLedgerViewModel
+import androidx.compose.foundation.BorderStroke
+import com.example.ui.components.AnimatedProgressCapsule
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MoveUpDownButtons
@@ -512,7 +514,8 @@ fun TrackersHubScreen(
                     onClick = { onSelectTracker(TrackerRoute.GOALS) },
                     modifier = Modifier.fillMaxWidth().testTag("tracker_card_goals"),
                     shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f))
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                         Row(
@@ -534,10 +537,11 @@ fun TrackersHubScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { (avgPct / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
+                        Spacer(Modifier.height(10.dp))
+                        AnimatedProgressCapsule(
+                            progress = (avgPct / 100f).coerceIn(0f, 1f),
+                            color = MaterialTheme.colorScheme.primary,
+                            height = 7.dp
                         )
                     }
                 }
