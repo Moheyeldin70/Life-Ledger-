@@ -8,6 +8,9 @@ import com.example.data.model.CashflowEntry
 import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
@@ -66,13 +69,13 @@ fun handleFirestoreError(
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
+            put("email", if (provider.email.isNullOrBlank()) null else "[REDACTED]")
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
         put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("email", if (currentUser?.email.isNullOrBlank()) null else "[REDACTED]")
         put("emailVerified", currentUser?.isEmailVerified)
         put("tenantId", currentUser?.tenantId)
         put("providerInfo", JSONArray(providerInfoList))
@@ -265,6 +268,9 @@ class FirestoreSyncRepository(
     fun observeMediaItems(userId: String) = observeCollection(userId, "mediaItems", MediaItemDoc::class.java) { it.toEntity() }
     fun observeCustomTrackerTables(userId: String) = observeCollection(userId, "customTrackerTables", CustomTrackerTableDoc::class.java) { it.toEntity() }
     fun observeCustomTrackerRows(userId: String) = observeCollection(userId, "customTrackerRows", CustomTrackerRowDoc::class.java) { it.toEntity() }
+    fun observeGoals(userId: String) = observeCollection(userId, "goals", GoalDoc::class.java) { it.toEntity() }
+    fun observeGoalMilestones(userId: String) = observeCollection(userId, "goalMilestones", GoalMilestoneDoc::class.java) { it.toEntity() }
+    fun observeGoalProgressLogs(userId: String) = observeCollection(userId, "goalProgressLogs", GoalProgressLogDoc::class.java) { it.toEntity() }
 
     private suspend fun upsertDoc(
         userId: String,
@@ -402,4 +408,26 @@ class FirestoreSyncRepository(
         return upsertDoc(userId, "customTrackerRows", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
     }
     suspend fun deleteCustomTrackerRow(userId: String, id: String) = deleteDoc(userId, "customTrackerRows", id)
+
+    suspend fun upsertGoal(userId: String, item: Goal): Result<Unit> {
+        if (item.title.isBlank()) return Result.failure(IllegalArgumentException("Goal title required"))
+        return upsertDoc(userId, "goals", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+    }
+    suspend fun deleteGoal(userId: String, id: String) = deleteDoc(userId, "goals", id)
+
+    suspend fun upsertGoalMilestone(userId: String, item: GoalMilestone): Result<Unit> {
+        if (item.goalId.isBlank() || item.title.isBlank()) {
+            return Result.failure(IllegalArgumentException("Goal ID and milestone title required"))
+        }
+        return upsertDoc(userId, "goalMilestones", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+    }
+    suspend fun deleteGoalMilestone(userId: String, id: String) = deleteDoc(userId, "goalMilestones", id)
+
+    suspend fun upsertGoalProgressLog(userId: String, item: GoalProgressLog): Result<Unit> {
+        if (item.goalId.isBlank() || item.date.isBlank()) {
+            return Result.failure(IllegalArgumentException("Goal ID and date required"))
+        }
+        return upsertDoc(userId, "goalProgressLogs", item.id, item.toFirestoreUpdateMap(), item.toFirestoreCreateMap(userId))
+    }
+    suspend fun deleteGoalProgressLog(userId: String, id: String) = deleteDoc(userId, "goalProgressLogs", id)
 }

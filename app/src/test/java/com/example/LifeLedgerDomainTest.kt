@@ -545,7 +545,8 @@ class LifeLedgerDomainTest {
             todayIso = "2026-12-18"
         )
         assertEquals(5, snap.lifeScoreBreakdown.activePillarCount)
-        assertTrue(snap.lifeScoreBreakdown.overallScore != null && snap.lifeScoreBreakdown.overallScore!! >= 85)
+        val overallScore = snap.lifeScoreBreakdown.overallScore
+        assertTrue(overallScore != null && overallScore >= 85)
         assertEquals(50.0, snap.savingsRatePct!!, 0.01)
     }
 
@@ -634,5 +635,176 @@ class LifeLedgerDomainTest {
         val lastCell = matrix.last().last()
         assertEquals("2026-12-18", lastCell.isoDate)
         assertEquals("CLEAN", lastCell.status)
+    }
+
+    @Test
+    fun aiProposalValidator_enforcesDatesRangesMultiStepAndFingerprints() {
+        val badDate = com.example.ai.AiActionProposal(
+            actionType = "ADD_TODO",
+            title = "Invalid Date Task",
+            summary = "Test invalid date",
+            date = "2026-02-30"
+        )
+        assertTrue(com.example.ai.AiProposalValidator.validate(badDate) is com.example.ai.ProposalValidationResult.Invalid)
+
+        val badCashflow = com.example.ai.AiActionProposal(
+            actionType = "ADD_CASHFLOW",
+            title = "Lunch",
+            summary = "Test negative amount",
+            amount = -15.0,
+            entryType = "EXPENSE"
+        )
+        assertTrue(com.example.ai.AiProposalValidator.validate(badCashflow) is com.example.ai.ProposalValidationResult.Invalid)
+
+        val nanCashflow = badCashflow.copy(amount = Double.NaN)
+        assertTrue(com.example.ai.AiProposalValidator.validate(nanCashflow) is com.example.ai.ProposalValidationResult.Invalid)
+
+        val badWeight = com.example.ai.AiActionProposal(actionType = "ADD_FITNESS", title = "Weight", summary = "Out of range", weightKg = 5.0)
+        assertTrue(com.example.ai.AiProposalValidator.validate(badWeight) is com.example.ai.ProposalValidationResult.Invalid)
+
+        val badDuration = com.example.ai.AiActionProposal(actionType = "ADD_REVISION", title = "Math Rev", summary = "Too long", subject = "Math", durationMinutes = 900)
+        assertTrue(com.example.ai.AiProposalValidator.validate(badDuration) is com.example.ai.ProposalValidationResult.Invalid)
+
+        val validTodo = com.example.ai.AiActionProposal(
+            actionType = "ADD_TODO",
+            title = "Pack bag",
+            summary = "Pack travel bag",
+            date = "2026-12-20"
+        )
+        assertTrue(com.example.ai.AiProposalValidator.validate(validTodo) is com.example.ai.ProposalValidationResult.Valid)
+
+        val fp1 = com.example.ai.AiProposalValidator.fingerprint(validTodo)
+        val fp2 = com.example.ai.AiProposalValidator.fingerprint(validTodo.copy(title = "  pack bag "))
+        assertEquals(fp1, fp2)
+    }
+
+    @Test
+    fun formulaEngineDetailed_reportsArithmeticSyntaxAndCycleErrors() {
+        val cols = listOf(
+            com.example.data.local.CustomColumnSpec("a", "A", "NUMBER"),
+            com.example.data.local.CustomColumnSpec("loopA", "LoopA", "FORMULA", formula = "loopB + 1"),
+            com.example.data.local.CustomColumnSpec("loopB", "LoopB", "FORMULA", formula = "loopA + 1")
+        )
+        val cells = mapOf("a" to "10")
+
+        val ok = com.example.data.local.FormulaEngine.evaluateRowFormulaDetailed("a * 2 + 5", cells, cols)
+        assertTrue(ok is com.example.data.local.FormulaResult.Success)
+        assertEquals(25.0, (ok as com.example.data.local.FormulaResult.Success).value, 0.001)
+
+        val divZero = com.example.data.local.FormulaEngine.evaluateRowFormulaDetailed("a / 0", cells, cols)
+        assertTrue(divZero is com.example.data.local.FormulaResult.Error)
+
+        val cycle = com.example.data.local.FormulaEngine.evaluateRowFormulaDetailed("loopB + 1", cells, cols, visitedCols = setOf("loopA"))
+        assertTrue(cycle is com.example.data.local.FormulaResult.Error)
+
+        val unclosed = com.example.data.local.FormulaEngine.evaluateRowFormulaDetailed("(a + 2", cells, cols)
+        assertTrue(unclosed is com.example.data.local.FormulaResult.Error)
+
+        val unknownFn = com.example.data.local.FormulaEngine.evaluateRowFormulaDetailed("EVIL(a)", cells, cols)
+        assertTrue(unknownFn is com.example.data.local.FormulaResult.Error)
+    }
+
+    @Test
+    fun lifeIntelligenceV2_supportsCustomWeightsWindowComparisonAnomaliesAndForecasts() {
+        val score = com.example.domain.LifeIntelligenceEngine.computeLifeScore(
+            totalTasks = 2,
+            completedTasks = 2, // 100
+            goalsCount = 1,
+            avgGoalPct = 50.0, // 50
+            habitLogs = emptyList(),
+            totalRevisions = 0,
+            completedRevisions = 0,
+            totalIncome = 0.0,
+            totalExpense = 0.0,
+            enabledPillars = setOf("TASKS", "GOALS"),
+            customWeights = mapOf("TASKS" to 75, "GOALS" to 25)
+        )
+        assertEquals(2, score.activePillarCount)
+        assertEquals(87, score.overallScore) // (100*75 + 50*25)/100 = 87.5 -> 87 (.toInt())
+
+        val anomalies = com.example.domain.LifeIntelligenceEngine.detectSpendingAnomalies(
+            currentByCategory = mapOf("Food" to 320.0, "Rent" to 500.0, "NewCat" to 200.0),
+            previousByCategory = mapOf("Food" to 150.0, "Rent" to 500.0)
+        )
+        assertEquals(1, anomalies.size)
+        assertEquals("Food", anomalies.first().category)
+        assertTrue(anomalies.first().ratioToPrevious >= 2.1)
+
+        val goal = com.example.data.model.Goal(
+            id = "g-pace",
+            title = "Run 100km",
+            targetValue = 100.0,
+            currentValue = 40.0,
+            deadline = "2027-01-15"
+        )
+        val tooFewLogs = listOf(
+            com.example.data.model.GoalProgressLog(id = "l1", goalId = "g-pace", date = "2026-12-10", valueDelta = 10.0, totalAfter = 10.0)
+        )
+        assertTrue(com.example.domain.LifeIntelligenceEngine.computeGoalPaceForecasts(listOf(goal), tooFewLogs, "2026-12-18").isEmpty())
+
+        val validLogs = listOf(
+            com.example.data.model.GoalProgressLog(id = "l1", goalId = "g-pace", date = "2026-12-08", valueDelta = 10.0, totalAfter = 10.0),
+            com.example.data.model.GoalProgressLog(id = "l2", goalId = "g-pace", date = "2026-12-18", valueDelta = 30.0, totalAfter = 40.0)
+        )
+        val forecasts = com.example.domain.LifeIntelligenceEngine.computeGoalPaceForecasts(listOf(goal), validLogs, "2026-12-18")
+        assertEquals(1, forecasts.size)
+        assertEquals(4.0, forecasts.first().dailyPace, 0.001)
+        assertEquals("2027-01-02", forecasts.first().projectedCompletionIso)
+        assertEquals(true, forecasts.first().isOnTrackForDeadline)
+
+        val snap1y = com.example.domain.LifeIntelligenceEngine.buildSnapshot(
+            todos = emptyList(),
+            plannerBlocks = emptyList(),
+            cashflow = listOf(
+                CashflowEntry(id = "c-old", date = "2025-12-01", type = "EXPENSE", partyOrItem = "Trip", amount = 100.0),
+                CashflowEntry(id = "c-new", date = "2026-12-01", type = "EXPENSE", partyOrItem = "Trip", amount = 200.0)
+            ),
+            japanExpenses = emptyList(),
+            fitnessRecords = emptyList(),
+            tutoringSessions = emptyList(),
+            revisionBlocks = emptyList(),
+            habitLogs = emptyList(),
+            mediaItems = emptyList(),
+            goals = emptyList(),
+            goalMilestones = emptyList(),
+            goalProgressLogs = emptyList(),
+            customTables = emptyList(),
+            customRows = emptyList(),
+            settings = UserSettings(),
+            currentStreak = 0,
+            bestStreak = 0,
+            filter = com.example.domain.AnalyticsRangeFilter(com.example.domain.RangePreset.ONE_YEAR),
+            todayIso = "2026-12-18"
+        )
+        assertEquals(200.0, snap1y.totalExpense, 0.001)
+        assertTrue(snap1y.windowComparison != null)
+    }
+
+    @Test
+    fun globalSearchAndUnifiedCalendar_respectHabitDiscreteModeAndWeekMapping() {
+        val stateDiscrete = com.example.ui.LifeLedgerUiState(
+            settings = UserSettings(habitDiscreteMode = true),
+            habitLogs = listOf(HabitLog(date = "2026-12-18", status = "RELAPSE", habitType = "SensitiveType")),
+            tutoringSessions = listOf(TutoringSession(id = "ts1", dayOfWeek = 0, startTime = "18:00", endTime = "19:00", studentName = "Omar"))
+        )
+        val searchDiscrete = com.example.ui.components.GlobalSearchEngine.search(stateDiscrete, query = "SensitiveType", categoryFilter = "HABITS")
+        assertTrue(searchDiscrete.isEmpty())
+
+        val stateVisible = stateDiscrete.copy(settings = UserSettings(habitDiscreteMode = false))
+        val searchVisible = com.example.ui.components.GlobalSearchEngine.search(stateVisible, query = "SensitiveType", categoryFilter = "HABITS")
+        assertEquals(1, searchVisible.size)
+
+        val weekDates = com.example.ui.components.UnifiedCalendarBuilder.weekDatesContaining("2026-12-18") // Fri
+        assertEquals(7, weekDates.size)
+        assertEquals("2026-12-12", weekDates.first()) // Saturday
+        assertEquals("2026-12-18", weekDates.last()) // Friday
+
+        val calDiscrete = com.example.ui.components.UnifiedCalendarBuilder.buildEvents(stateDiscrete, "2026-12-18")
+        val habitEvent = calDiscrete.first { it.moduleKey == "HABITS" }
+        assertEquals("Daily Check-in", habitEvent.title)
+        assertEquals("", habitEvent.subtitle)
+
+        val tutoringEvent = calDiscrete.first { it.moduleKey == "TUTORING" }
+        assertEquals("2026-12-12", tutoringEvent.dateIso)
     }
 }

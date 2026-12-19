@@ -45,7 +45,7 @@ import com.example.data.model.TutoringSession
         TrashItem::class
     ],
     version = 4,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class LifeLedgerDatabase : RoomDatabase() {
     abstract fun dao(): LifeLedgerDao
@@ -54,8 +54,18 @@ abstract class LifeLedgerDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: LifeLedgerDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        /**
+         * Safe v1 -> v2 migration.
+         *
+         * Historical note: An earlier release ran `DELETE FROM <table>` across all 11 core tables
+         * during v1 -> v2 in order to discard legacy prototype seed rows. That behavior was
+         * destructive for any real user records created on schema v1. Because schema v2 did not
+         * add, rename, or remove columns relative to v1, v1 -> v2 now safely preserves every
+         * existing row, primary key ID, relationship, and timestamp intact.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // Verify all v1 core tables remain accessible without modifying or deleting user data.
                 listOf(
                     "todo_items",
                     "planner_blocks",
@@ -69,7 +79,9 @@ abstract class LifeLedgerDatabase : RoomDatabase() {
                     "media_items",
                     "generated_reports"
                 ).forEach { table ->
-                    db.execSQL("DELETE FROM $table")
+                    db.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                        cursor.moveToFirst()
+                    }
                 }
             }
         }

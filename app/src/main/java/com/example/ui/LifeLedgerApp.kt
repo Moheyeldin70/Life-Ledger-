@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridView
@@ -98,6 +99,7 @@ import com.example.ui.components.GlobalQuickAddSheet
 import com.example.ui.components.GlobalSearchSheet
 import com.example.ui.components.LocalConfirmBeforeDelete
 import com.example.ui.components.LocalUiDensity
+import com.example.ui.components.UnifiedCalendarSheet
 import com.example.ui.screens.AiScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ProductivityScreen
@@ -293,6 +295,7 @@ private fun MainWorkspaceScreen(
     var quickAddFitness by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showGlobalQuickAdd by remember { mutableStateOf(false) }
+    var showUnifiedCalendar by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -341,6 +344,15 @@ private fun MainWorkspaceScreen(
                     TopAppBar(
                         title = { Text(strings.appTitle) },
                         actions = {
+                            IconButton(
+                                onClick = { showUnifiedCalendar = true },
+                                modifier = Modifier.testTag("topbar_unified_calendar")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = strings.os.viewCalendar
+                                )
+                            }
                             IconButton(
                                 onClick = { showGlobalSearch = true },
                                 modifier = Modifier.testTag("topbar_global_search")
@@ -767,7 +779,11 @@ private fun MainWorkspaceScreen(
                                         onRepairIntegrityIssues = viewModel::repairIntegrityIssues,
                                         onRestoreTrashItem = viewModel::restoreTrashItem,
                                         onDeleteTrashItem = viewModel::permanentlyDeleteTrashItem,
-                                        onEmptyTrash = viewModel::emptyTrash
+                                        onEmptyTrash = viewModel::emptyTrash,
+                                        onRetrySyncQueue = viewModel::retrySyncQueue,
+                                        onPreviewEncryptedBackup = viewModel::previewEncryptedBackup,
+                                        onPreviewAutoBackup = viewModel::previewAutoBackup,
+                                        onImportJsonSelective = viewModel::importJsonBackupSelective
                                     )
                                 }
                                 }
@@ -854,6 +870,20 @@ private fun MainWorkspaceScreen(
                 onOpenTrackersHub = {
                     activeTracker = TrackerRoute.HUB
                     currentTab = AppTab.TRACKERS
+                }
+            )
+        }
+
+        if (showUnifiedCalendar) {
+            UnifiedCalendarSheet(
+                state = state,
+                onDismiss = { showUnifiedCalendar = false },
+                onNavigateEvent = { ev ->
+                    val targetTab = AppTab.entries.firstOrNull { it.name == ev.targetTab } ?: AppTab.HOME
+                    currentTab = targetTab
+                    if (targetTab == AppTab.TRACKERS) {
+                        activeTracker = TrackerRoute.entries.firstOrNull { it.name == ev.trackerRoute } ?: TrackerRoute.HUB
+                    }
                 }
             )
         }

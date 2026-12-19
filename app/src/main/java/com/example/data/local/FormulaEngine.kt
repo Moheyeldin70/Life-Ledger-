@@ -25,7 +25,51 @@ import kotlin.math.round
  *   - REL_COUNT(relationColKey) -> number of linked IDs/rows in the relation cell
  *   - REL_SUM(relationColKey, targetNumericColKey) -> sum of `targetNumericColKey` across linked rows in allRowsById
  */
+sealed interface FormulaResult {
+    data class Success(val value: Double) : FormulaResult
+    data class Error(val reason: String) : FormulaResult
+}
+
 object FormulaEngine {
+
+    private val SUPPORTED_FUNCTIONS = setOf(
+        "SUM", "AVG", "MIN", "MAX", "ABS", "ROUND", "PCT", "IF", "REL_COUNT", "REL_SUM"
+    )
+
+    fun evaluateRowFormulaDetailed(
+        expression: String,
+        rowCells: Map<String, String>,
+        columns: List<CustomColumnSpec>,
+        allRowsById: Map<String, CustomTrackerRow> = emptyMap(),
+        visitedCols: Set<String> = emptySet()
+    ): FormulaResult {
+        val trimmed = expression.trim()
+        if (trimmed.isBlank()) return FormulaResult.Error("Formula is empty.")
+        return try {
+            val tokens = tokenize(trimmed)
+            if (tokens.isEmpty()) return FormulaResult.Error("Formula contains no valid tokens.")
+            val parser = Parser(
+                tokens = tokens,
+                rowCells = rowCells,
+                columns = columns,
+                allRowsById = allRowsById,
+                visitedCols = visitedCols,
+                strictErrors = true
+            )
+            val result = parser.parseExpression()
+            if (result.isNaN() || result.isInfinite()) {
+                FormulaResult.Error("Formula produced a non-finite number.")
+            } else {
+                FormulaResult.Success(result)
+            }
+        } catch (e: IllegalArgumentException) {
+            FormulaResult.Error(e.message ?: "Invalid formula syntax.")
+        } catch (e: ArithmeticException) {
+            FormulaResult.Error(e.message ?: "Arithmetic error.")
+        } catch (e: IllegalStateException) {
+            FormulaResult.Error(e.message ?: "Invalid formula expression.")
+        }
+    }
 
     fun evaluateRowFormula(
         expression: String,
@@ -163,14 +207,21 @@ object FormulaEngine {
         private val rowCells: Map<String, String>,
         private val columns: List<CustomColumnSpec>,
         private val allRowsById: Map<String, CustomTrackerRow>,
-        private val visitedCols: Set<String>
+        private val visitedCols: Set<String>,
+        private val strictErrors: Boolean = false
     ) {
         private var pos = 0
 
         private fun peek(): Token? = tokens.getOrNull(pos)
         private fun consume(): Token = tokens[pos++]
 
-        fun parseExpression(): Double = parseComparison()
+        fun parseExpression(): Double {
+            val v = parseComparison()
+            if (strictErrors && peek() != null) {
+                throw IllegalArgumentException("Unexpected trailing token in formula.")
+            }
+            return v
+        }
 
         private fun parseComparison(): Double {
             var left = parseAdditive()
@@ -213,8 +264,12 @@ object FormulaEngine {
                 val right = parseUnary()
                 left = when (op) {
                     "*" -> left * right
-                    "/" -> if (abs(right) < 1e-12) 0.0 else left / right
-                    "%" -> if (abs(right) < 1e-12) 0.0 else left % right
+                    "/" -> if (abs(right) < 1e-12) {
+                        if (strictErrors) throw ArithmeticException("Division by zero.") else 0.0
+                    } else left / right
+                    "%" -> if (abs(right) < 1e-12) {
+                        if (strictErrors) throw ArithmeticException("Modulo by zero.") else 0.0
+                    } else left % right
                     else -> left
                 }
             }
@@ -243,8 +298,12 @@ object FormulaEngine {
                 }
                 is Token.LParen -> {
                     consume()
-                    val v = parseExpression()
-                    if (peek() is Token.RParen) consume()
+                    val v = parseExpressionInternal()
+                    if (peek() is Token.RParen) {
+                        consume()
+                    } else if (strictErrors) {
+                        throw IllegalArgumentException("Missing closing parenthesis ')'.")
+                    }
                     v
                 }
                 is Token.Ident -> {
@@ -292,13 +351,21 @@ object FormulaEngine {
 
             val args = mutableListOf<Double>()
             if (peek() !is Token.RParen) {
-                args.add(parseExpression())
+                args.add(parseExpressionInternal())
                 while (peek() is Token.Comma) {
                     consume()
-                    args.add(parseExpression())
+                    args.add(parseExpressionInternal())
                 }
             }
-            if (peek() is Token.RParen) consume()
+            if (peek() is Token.RParen) {
+                consume()
+            } else if (strictErrors) {
+                throw IllegalArgumentException("Missing closing parenthesis ')' in $name().")
+            }
+
+            if (strictErrors && name !in SUPPORTED_FUNCTIONS) {
+                throw IllegalArgumentException("Unknown function: $name")
+            }
 
             return when (name) {
                 "SUM" -> args.sum()
@@ -325,6 +392,8 @@ object FormulaEngine {
             }
         }
 
+        private fun parseExpressionInternal(): Double = parseComparison()
+
         private fun linkedIdsFor(colKey: String): List<String> {
             val raw = rowCells[colKey].orEmpty().trim()
             if (raw.isBlank()) return emptyList()
@@ -339,14 +408,24 @@ object FormulaEngine {
             val col = columns.firstOrNull { it.key.equals(colKey, ignoreCase = true) }
                 ?: columns.firstOrNull { it.label.equals(colKey, ignoreCase = true) }
             val resolvedKey = col?.key ?: colKey
-            if (col != null && col.type == "FORMULA" && resolvedKey !in visitedCols && col.formula.isNotBlank()) {
-                return evaluateRowFormula(
+            if (col != null && col.type == "FORMULA" && col.formula.isNotBlank()) {
+                if (resolvedKey in visitedCols) {
+                    if (strictErrors) {
+                        throw IllegalStateException("Circular formula reference detected at '$resolvedKey'.")
+                    }
+                    return 0.0
+                }
+                val nested = evaluateRowFormulaDetailed(
                     expression = col.formula,
                     rowCells = rowCells,
                     columns = columns,
                     allRowsById = allRowsById,
                     visitedCols = visitedCols + resolvedKey
-                ) ?: 0.0
+                )
+                return when (nested) {
+                    is FormulaResult.Success -> nested.value
+                    is FormulaResult.Error -> if (strictErrors) throw IllegalStateException(nested.reason) else 0.0
+                }
             }
             val raw = rowCells[resolvedKey] ?: rowCells[colKey] ?: ""
             return when {

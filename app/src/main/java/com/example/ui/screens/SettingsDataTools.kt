@@ -54,12 +54,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.TrashItem
+import com.example.data.sync.BackupAndSyncManager
+import com.example.data.sync.BackupPreview
+import com.example.data.sync.PasswordStrength
+import com.example.data.sync.SyncStatusState
 import com.example.i18n.LocalAppStrings
 import com.example.ui.LifeLedgerUiState
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.WarmAmberSecondary
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -119,7 +125,11 @@ internal fun DataManagementAndTrashSection(
     onRepairIntegrityIssues: () -> Unit,
     onRestoreTrashItem: (TrashItem) -> Unit,
     onDeleteTrashItem: (String) -> Unit,
-    onEmptyTrash: () -> Unit
+    onEmptyTrash: () -> Unit,
+    onRetrySyncQueue: () -> Unit = {},
+    onPreviewEncryptedBackup: suspend (String, String) -> Result<Pair<String, BackupPreview>> = { _, _ -> Result.failure(IllegalStateException("Unavailable")) },
+    onPreviewAutoBackup: suspend (String) -> Result<Pair<String, BackupPreview>> = { Result.failure(IllegalStateException("Unavailable")) },
+    onImportJsonSelective: (String, Set<String>?) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -129,6 +139,9 @@ internal fun DataManagementAndTrashSection(
     var pendingEncryptedExportPassword by remember { mutableStateOf("") }
     var pendingImportEncryptedText by remember { mutableStateOf<String?>(null) }
     var showTrashDialog by remember { mutableStateOf(false) }
+    var backupActionError by remember { mutableStateOf<String?>(null) }
+    var restorePreviewPair by remember { mutableStateOf<Pair<String, BackupPreview>?>(null) }
+    var selectedRestoreSections by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val exportEncryptedLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -137,9 +150,20 @@ internal fun DataManagementAndTrashSection(
         pendingEncryptedExportPassword = ""
         if (uri != null && pw.isNotBlank()) {
             scope.launch {
-                onBuildEncryptedBackup(pw).onSuccess { encText ->
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(encText.toByteArray()) }
-                }
+                onBuildEncryptedBackup(pw)
+                    .onSuccess { encText ->
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use { it.write(encText.toByteArray()) }
+                                ?: error("Could not open destination file")
+                        }.onSuccess {
+                            backupActionError = null
+                        }.onFailure { err ->
+                            backupActionError = err.localizedMessage ?: "Failed to write encrypted backup file."
+                        }
+                    }
+                    .onFailure { err ->
+                        backupActionError = err.localizedMessage ?: "Failed to encrypt backup."
+                    }
             }
         }
     }
@@ -151,6 +175,7 @@ internal fun DataManagementAndTrashSection(
             scope.launch {
                 val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 if (!text.isNullOrBlank()) {
+                    backupActionError = null
                     pendingImportEncryptedText = text
                 }
             }
@@ -176,6 +201,58 @@ internal fun DataManagementAndTrashSection(
             Text(strings.os.dataManagementSection, style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(10.dp))
+
+        val health = state.syncHealth
+        if (health.pendingCount > 0 || health.status == SyncStatusState.ERROR || health.status == SyncStatusState.PARTIAL_FAILURE) {
+            val tone = if (health.status == SyncStatusState.ERROR) CrimsonError else WarmAmberSecondary
+            Surface(
+                color = tone.copy(alpha = 0.12f),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("sync_health_banner")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (health.pendingCount > 0) "${health.pendingCount} cloud update(s) queued" else "Cloud sync needs attention",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tone
+                        )
+                        health.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    TextButton(onClick = onRetrySyncQueue, modifier = Modifier.testTag("sync_health_retry_button")) {
+                        Text("Retry")
+                    }
+                }
+            }
+        }
+
+        backupActionError?.let { err ->
+            Surface(
+                color = CrimsonError.copy(alpha = 0.12f),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CrimsonError,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -220,7 +297,20 @@ internal fun DataManagementAndTrashSection(
                                 Text(ts, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                 Text("${kb} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { onRestoreAutoBackup(meta.fileName) }) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    onPreviewAutoBackup(meta.fileName)
+                                        .onSuccess { pair ->
+                                            selectedRestoreSections = pair.second.entityCounts.keys +
+                                                if (pair.second.hasUiCustomization) setOf("uiCustomization") else emptySet()
+                                            restorePreviewPair = pair
+                                            backupActionError = null
+                                        }
+                                        .onFailure {
+                                            onRestoreAutoBackup(meta.fileName)
+                                        }
+                                }
+                            }) {
                                 Text(strings.os.restoreButton)
                             }
                         }
@@ -305,26 +395,59 @@ internal fun DataManagementAndTrashSection(
 
     if (showEncryptExportPasswordDialog) {
         var pw by remember { mutableStateOf("") }
+        val validation = remember(pw) { BackupAndSyncManager.validateBackupPassword(pw) }
+        val strengthColor = when (validation.strength) {
+            PasswordStrength.STRONG -> EmeraldSuccess
+            PasswordStrength.FAIR -> WarmAmberSecondary
+            PasswordStrength.WEAK, PasswordStrength.TOO_SHORT -> CrimsonError
+        }
+        val strengthProgress = when (validation.strength) {
+            PasswordStrength.TOO_SHORT -> 0.18f
+            PasswordStrength.WEAK -> 0.4f
+            PasswordStrength.FAIR -> 0.7f
+            PasswordStrength.STRONG -> 1f
+        }
         AlertDialog(
             onDismissRequest = { showEncryptExportPasswordDialog = false },
             title = { Text(strings.os.encryptedBackupButton) },
             text = {
-                OutlinedTextField(
-                    value = pw,
-                    onValueChange = { pw = it },
-                    label = { Text(strings.os.backupPasswordLabel) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("encrypt_export_password_input")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it },
+                        label = { Text(strings.os.backupPasswordLabel) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("encrypt_export_password_input")
+                    )
+                    if (pw.isNotEmpty()) {
+                        LinearProgressIndicator(
+                            progress = { strengthProgress },
+                            color = strengthColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = validation.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = strengthColor
+                        )
+                    } else {
+                        Text(
+                            text = "AES-256-GCM • Min 8 characters recommended",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
-                    enabled = pw.length >= 4,
+                    enabled = validation.isAcceptable,
                     onClick = {
                         pendingEncryptedExportPassword = pw
                         showEncryptExportPasswordDialog = false
+                        backupActionError = null
                         val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                         exportEncryptedLauncher.launch("lifeledger-encrypted-$stamp.llenc")
                     }
@@ -338,6 +461,7 @@ internal fun DataManagementAndTrashSection(
 
     pendingImportEncryptedText?.let { encText ->
         var pw by remember { mutableStateOf("") }
+        var isDecrypting by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { pendingImportEncryptedText = null },
             title = { Text(strings.os.restoreEncryptedButton) },
@@ -354,15 +478,111 @@ internal fun DataManagementAndTrashSection(
             },
             confirmButton = {
                 TextButton(
-                    enabled = pw.length >= 4,
+                    enabled = pw.length >= 4 && !isDecrypting,
                     onClick = {
-                        onImportEncryptedBackup(encText, pw)
-                        pendingImportEncryptedText = null
+                        isDecrypting = true
+                        scope.launch {
+                            onPreviewEncryptedBackup(encText, pw)
+                                .onSuccess { pair ->
+                                    selectedRestoreSections = pair.second.entityCounts.keys +
+                                        if (pair.second.hasUiCustomization) setOf("uiCustomization") else emptySet()
+                                    restorePreviewPair = pair
+                                    pendingImportEncryptedText = null
+                                    backupActionError = null
+                                }
+                                .onFailure { err ->
+                                    backupActionError = err.localizedMessage ?: "Decryption failed"
+                                    onImportEncryptedBackup(encText, pw)
+                                    pendingImportEncryptedText = null
+                                }
+                            isDecrypting = false
+                        }
                     }
                 ) { Text(strings.os.restoreButton) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingImportEncryptedText = null }) { Text(strings.cancelButton) }
+            }
+        )
+    }
+
+    restorePreviewPair?.let { (plainJson, preview) ->
+        AlertDialog(
+            onDismissRequest = { restorePreviewPair = null },
+            title = { Text("Restore Preview (v${preview.backupFormatVersion})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${preview.totalRecords} records • ${preview.totalDuplicates} matching local IDs" +
+                            if (preview.isEncrypted) " • Encrypted" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(preview.entityCounts.entries.toList(), key = { it.key }) { (section, count) ->
+                            val dups = preview.duplicateCounts[section] ?: 0
+                            val checked = section in selectedRestoreSections
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        selectedRestoreSections = if (isChecked) {
+                                            selectedRestoreSections + section
+                                        } else {
+                                            selectedRestoreSections - section
+                                        }
+                                    }
+                                )
+                                Text(
+                                    text = "$section ($count)" + if (dups > 0) " • $dups dup" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        if (preview.hasUiCustomization) {
+                            item {
+                                val checked = "uiCustomization" in selectedRestoreSections
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { isChecked ->
+                                            selectedRestoreSections = if (isChecked) {
+                                                selectedRestoreSections + "uiCustomization"
+                                            } else {
+                                                selectedRestoreSections - "uiCustomization"
+                                            }
+                                        }
+                                    )
+                                    Text("UI & Theme Preferences", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedRestoreSections.isNotEmpty(),
+                    onClick = {
+                        onImportJsonSelective(plainJson, selectedRestoreSections)
+                        restorePreviewPair = null
+                    },
+                    modifier = Modifier.testTag("restore_preview_confirm_button")
+                ) { Text(strings.os.restoreButton) }
+            },
+            dismissButton = {
+                TextButton(onClick = { restorePreviewPair = null }) { Text(strings.cancelButton) }
             }
         )
     }

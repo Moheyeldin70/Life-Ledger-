@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.TrashItem
+import com.example.data.sync.BackupPreview
 import com.example.data.prefs.AccentPalette
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.AppThemeMode
@@ -149,7 +150,11 @@ fun SettingsScreen(
     onRepairIntegrityIssues: () -> Unit = {},
     onRestoreTrashItem: (TrashItem) -> Unit = {},
     onDeleteTrashItem: (String) -> Unit = {},
-    onEmptyTrash: () -> Unit = {}
+    onEmptyTrash: () -> Unit = {},
+    onRetrySyncQueue: () -> Unit = {},
+    onPreviewEncryptedBackup: suspend (String, String) -> Result<Pair<String, BackupPreview>> = { _, _ -> Result.failure(IllegalStateException("Unavailable")) },
+    onPreviewAutoBackup: suspend (String) -> Result<Pair<String, BackupPreview>> = { Result.failure(IllegalStateException("Unavailable")) },
+    onImportJsonSelective: (String, Set<String>?) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -915,7 +920,11 @@ fun SettingsScreen(
                 onRepairIntegrityIssues = onRepairIntegrityIssues,
                 onRestoreTrashItem = onRestoreTrashItem,
                 onDeleteTrashItem = onDeleteTrashItem,
-                onEmptyTrash = onEmptyTrash
+                onEmptyTrash = onEmptyTrash,
+                onRetrySyncQueue = onRetrySyncQueue,
+                onPreviewEncryptedBackup = onPreviewEncryptedBackup,
+                onPreviewAutoBackup = onPreviewAutoBackup,
+                onImportJsonSelective = onImportJsonSelective
             )
         }
     }

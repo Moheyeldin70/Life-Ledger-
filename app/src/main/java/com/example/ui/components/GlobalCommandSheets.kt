@@ -290,6 +290,28 @@ object GlobalSearchEngine {
             }
         }
 
+        if (categoryFilter == "ALL" || categoryFilter == "HABITS") {
+            val discrete = state.settings.habitDiscreteMode
+            state.habitLogs.forEach { h ->
+                val searchTitle = if (discrete) "Daily Check-in" else "${h.status} ${h.habitType}".trim()
+                val searchNote = if (discrete) "" else "${h.reflectionNote} ${h.sourceOrWebsite}"
+                if (matches(h.date, searchTitle, searchNote)) {
+                    results.add(
+                        GlobalSearchResult(
+                            id = "hab_${h.date}",
+                            category = "HABITS",
+                            title = if (discrete) h.date else "$searchTitle • ${h.date}",
+                            subtitle = if (discrete) "Habit Log" else h.reflectionNote.ifBlank { h.sourceOrWebsite },
+                            targetTab = "TRACKERS",
+                            trackerRoute = "HABIT",
+                            targetId = h.date,
+                            accentHex = if (h.status == "CLEAN") 0xFF10B981L else 0xFFDC2626L
+                        )
+                    )
+                }
+            }
+        }
+
         return results.take(limit)
     }
 }
@@ -304,6 +326,16 @@ fun GlobalSearchSheet(
     val strings = LocalAppStrings.current
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
+    var recentSearches by remember { mutableStateOf(emptyList<String>()) }
+
+    val suggestions = remember(state.todos, state.goals, state.revisionBlocks) {
+        buildList {
+            state.todos.firstOrNull { !it.isCompleted }?.category?.let { add(it) }
+            state.goals.firstOrNull { !it.isCompleted }?.title?.take(18)?.let { add(it) }
+            state.revisionBlocks.firstOrNull { !it.isCompleted }?.subject?.let { add(it) }
+            add("High")
+        }.filter { it.isNotBlank() }.distinct().take(4)
+    }
 
     val results = remember(state, query, filter) {
         GlobalSearchEngine.search(state, query, filter)
@@ -355,6 +387,7 @@ fun GlobalSearchSheet(
                     "FINANCE" to strings.os.lifeScorePillarFinance,
                     "STUDY" to strings.os.lifeScorePillarStudy,
                     "FITNESS" to strings.trackerFitnessTitle,
+                    "HABITS" to strings.trackerHabitTitle,
                     "MEDIA" to strings.trackerMediaTitle,
                     "CUSTOM" to strings.customTrackersSection
                 ).forEach { (key, label) ->
@@ -363,6 +396,42 @@ fun GlobalSearchSheet(
                         onClick = { filter = key },
                         label = { Text(label, maxLines = 1) }
                     )
+                }
+            }
+
+            if (query.isBlank() && (recentSearches.isNotEmpty() || suggestions.isNotEmpty())) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    recentSearches.forEach { term ->
+                        Surface(
+                            onClick = { query = term },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = term,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    suggestions.filterNot { it in recentSearches }.forEach { hint ->
+                        Surface(
+                            onClick = { query = hint },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -379,6 +448,10 @@ fun GlobalSearchSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
+                                    val trimmed = query.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        recentSearches = (listOf(trimmed) + recentSearches.filterNot { it.equals(trimmed, ignoreCase = true) }).take(5)
+                                    }
                                     onSelectResult(res)
                                     onDismiss()
                                 }

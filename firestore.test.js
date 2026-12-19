@@ -489,3 +489,125 @@ test("All tracker subcollections accept valid Kotlin-mirrored create/update and 
     })
   );
 });
+
+test("V2 parity: NAVY_ORANGE palette, AI startTab, KANBAN/CALENDAR/GALLERY viewModes, and Goals collections", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const userDoc = aliceDb.collection("users").doc(ALICE_UID);
+  const now = pastDate(5000);
+  const millis = Date.now();
+
+  await assertSucceeds(
+    userDoc.set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      email: "alice@example.com",
+      language: "EN",
+      themeMode: "DARK",
+      yenToEgpRate: 0.33,
+      targetWeightKg: 68.0,
+      accentPalette: "NAVY_ORANGE",
+      startTab: "AI",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  for (const mode of ["KANBAN", "CALENDAR", "GALLERY"]) {
+    await assertSucceeds(
+      userDoc.collection("customTrackerTables").doc(`ct_${mode}`).set({
+        userId: ALICE_UID,
+        title: `Tracker ${mode}`,
+        description: "",
+        templateKey: "CUSTOM",
+        viewMode: mode,
+        columnsJson: "[]",
+        accentColorHex: 0xFFF97316,
+        sortOrder: 0,
+        updatedAtMillis: millis,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+  }
+
+  await assertSucceeds(
+    userDoc.collection("goals").doc("goal_1").set({
+      userId: ALICE_UID,
+      title: "Save for Japan",
+      description: "Tokyo & Kyoto trip",
+      category: "Finance",
+      targetValue: 100000.0,
+      currentValue: 25000.0,
+      unit: "EGP",
+      deadline: "2027-06-01",
+      linkedTodoCategory: "Travel",
+      linkedTrackerId: "",
+      completed: false,
+      accentColorHex: 0xFFF97316,
+      sortOrder: 0,
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("goalMilestones").doc("gm_1").set({
+      userId: ALICE_UID,
+      goalId: "goal_1",
+      title: "First 25%",
+      targetThreshold: 25000.0,
+      completed: true,
+      completedAtMillis: millis,
+      sortOrder: 0,
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    userDoc.collection("goalProgressLogs").doc("gpl_1").set({
+      userId: ALICE_UID,
+      goalId: "goal_1",
+      date: "2026-12-16",
+      valueDelta: 5000.0,
+      totalAfter: 25000.0,
+      note: "Monthly deposit",
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject negative targetValue on goals
+  await assertFails(
+    userDoc.collection("goals").doc("goal_bad").set({
+      userId: ALICE_UID,
+      title: "Invalid",
+      description: "",
+      category: "Personal",
+      targetValue: -10.0,
+      currentValue: 0.0,
+      unit: "%",
+      deadline: "",
+      linkedTodoCategory: "",
+      linkedTrackerId: "",
+      completed: false,
+      accentColorHex: 0xFFF97316,
+      sortOrder: 0,
+      updatedAtMillis: millis,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user isolation on goals, milestones, and progress logs
+  for (const col of ["goals", "goalMilestones", "goalProgressLogs"]) {
+    await assertSucceeds(userDoc.collection(col).get());
+    await assertFails(bobDb.collection("users").doc(ALICE_UID).collection(col).get());
+  }
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("goals").doc("goal_1").delete());
+});
+

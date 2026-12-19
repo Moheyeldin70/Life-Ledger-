@@ -49,10 +49,10 @@ service cloud.firestore {
              (!('customHabitTypesJson' in data) || (data.customHabitTypesJson is string && data.customHabitTypesJson.size() <= 4000)) &&
              (!('hiddenBuiltinTrackersJson' in data) || (data.hiddenBuiltinTrackersJson is string && data.hiddenBuiltinTrackersJson.size() <= 2000)) &&
              (!('navbarPosition' in data) || data.navbarPosition in ['AUTO', 'BOTTOM', 'TOP', 'LEFT', 'RIGHT']) &&
-             (!('accentPalette' in data) || data.accentPalette in ['OCEAN_TEAL', 'EMERALD_MINT', 'ROYAL_BLUE', 'AMETHYST', 'WARM_AMBER', 'CRIMSON_ROSE']) &&
+             (!('accentPalette' in data) || data.accentPalette in ['NAVY_ORANGE', 'OCEAN_TEAL', 'EMERALD_MINT', 'ROYAL_BLUE', 'AMETHYST', 'WARM_AMBER', 'CRIMSON_ROSE']) &&
              (!('uiDensity' in data) || data.uiDensity in ['COMPACT', 'STANDARD', 'SPACIOUS']) &&
              (!('cornerStyle' in data) || data.cornerStyle in ['SHARP', 'ROUNDED', 'PILL']) &&
-             (!('startTab' in data) || data.startTab in ['HOME', 'TASKS', 'TRACKERS', 'REPORTS']) &&
+             (!('startTab' in data) || data.startTab in ['HOME', 'TASKS', 'TRACKERS', 'REPORTS', 'AI']) &&
              (!('showTopBarLangToggle' in data) || data.showTopBarLangToggle is bool) &&
              (!('showTopBarThemeToggle' in data) || data.showTopBarThemeToggle is bool) &&
              (!('showDashboardQuickActions' in data) || data.showDashboardQuickActions is bool) &&
@@ -206,7 +206,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
              data.description is string && data.description.size() <= 500 &&
              data.templateKey is string && data.templateKey.size() <= 64 &&
-             data.viewMode in ['CARDS', 'TABLE', 'GRID', 'SCHEDULE', 'CHART'] &&
+             data.viewMode in ['CARDS', 'TABLE', 'GRID', 'SCHEDULE', 'CHART', 'KANBAN', 'CALENDAR', 'GALLERY'] &&
              data.columnsJson is string && data.columnsJson.size() <= 16000 &&
              data.accentColorHex is int &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
@@ -222,6 +222,44 @@ service cloud.firestore {
              data.numericValue is number &&
              data.checked is bool &&
              data.notes is string && data.notes.size() <= 2000 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0;
+    }
+
+    function isValidGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.category is string && data.category.size() <= 60 &&
+             data.targetValue is number && data.targetValue >= 0 && data.targetValue <= 1000000000 &&
+             data.currentValue is number && data.currentValue >= 0 && data.currentValue <= 1000000000 &&
+             data.unit is string && data.unit.size() <= 32 &&
+             data.deadline is string && data.deadline.size() <= 32 &&
+             data.linkedTodoCategory is string && data.linkedTodoCategory.size() <= 60 &&
+             data.linkedTrackerId is string && data.linkedTrackerId.size() <= 128 &&
+             data.completed is bool &&
+             data.accentColorHex is int &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0;
+    }
+
+    function isValidGoalMilestone(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.goalId is string && data.goalId.size() >= 1 && data.goalId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.targetThreshold is number && data.targetThreshold >= 0 && data.targetThreshold <= 1000000000 &&
+             data.completed is bool &&
+             (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0;
+    }
+
+    function isValidGoalProgressLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.goalId is string && data.goalId.size() >= 1 && data.goalId.size() <= 128 &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 32 &&
+             data.valueDelta is number && data.valueDelta >= -1000000000 && data.valueDelta <= 1000000000 &&
+             data.totalAfter is number && data.totalAfter >= 0 && data.totalAfter <= 1000000000 &&
+             data.note is string && data.note.size() <= 1000 &&
              data.updatedAtMillis is int && data.updatedAtMillis >= 0;
     }
 
@@ -449,6 +487,54 @@ service cloud.firestore {
                          hasValidTimestampsOnUpdate(incoming()) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['tableId', 'sortOrder', 'dateOrGroup', 'cellsJson', 'numericValue', 'checked', 'notes', 'updatedAtMillis', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(rowId);
+      }
+
+      match /goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(goalId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'description', 'category', 'targetValue', 'currentValue', 'unit', 'deadline', 'linkedTodoCategory', 'linkedTrackerId', 'completed', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'description', 'category', 'targetValue', 'currentValue', 'unit', 'deadline', 'linkedTodoCategory', 'linkedTrackerId', 'completed', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidGoal(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(goalId) &&
+                         isValidGoal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         hasValidTimestampsOnUpdate(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'targetValue', 'currentValue', 'unit', 'deadline', 'linkedTodoCategory', 'linkedTrackerId', 'completed', 'accentColorHex', 'sortOrder', 'updatedAtMillis', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      match /goalMilestones/{milestoneId} {
+        allow get: if isOwner(userId) && isValidId(milestoneId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(milestoneId) &&
+                         incoming().keys().hasAll(['userId', 'goalId', 'title', 'targetThreshold', 'completed', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'goalId', 'title', 'targetThreshold', 'completed', 'completedAtMillis', 'sortOrder', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidGoalMilestone(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(milestoneId) &&
+                         isValidGoalMilestone(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         hasValidTimestampsOnUpdate(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['goalId', 'title', 'targetThreshold', 'completed', 'completedAtMillis', 'sortOrder', 'updatedAtMillis', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(milestoneId);
+      }
+
+      match /goalProgressLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'goalId', 'date', 'valueDelta', 'totalAfter', 'note', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'goalId', 'date', 'valueDelta', 'totalAfter', 'note', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidGoalProgressLog(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(logId) &&
+                         isValidGoalProgressLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         hasValidTimestampsOnUpdate(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['goalId', 'date', 'valueDelta', 'totalAfter', 'note', 'updatedAtMillis', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(logId);
       }
     }
   }

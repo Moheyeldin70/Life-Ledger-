@@ -68,7 +68,7 @@ class LifeLedgerAiService {
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
         private const val MAX_INLINE_AUDIO_BYTES = 18 * 1024 * 1024
-        private val PROPOSAL_REGEX = Regex("\\[ACTION_PROPOSAL]\\s*(\\{[\\s\\S]*?\\})\\s*\\[/ACTION_PROPOSAL]")
+        private val PROPOSAL_REGEX = Regex("\\[ACTION_PROPOSAL]\\s*([\\[{][\\s\\S]*?[\\]}])\\s*\\[/ACTION_PROPOSAL]")
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 
@@ -102,32 +102,25 @@ class LifeLedgerAiService {
                 "If the audio contains no intelligible speech, return an empty response."
         }
 
-        fun parseActionProposal(rawText: String): Pair<String, AiActionProposal?> {
-            val match = PROPOSAL_REGEX.find(rawText) ?: return rawText.trim() to null
-            val cleanText = rawText.replace(match.value, "").trim()
-            val proposal = runCatching {
-                val obj = JSONObject(match.groupValues[1])
-                val actionType = obj.optString("actionType", "").uppercase(Locale.US)
-                if (actionType !in listOf("ADD_TODO", "ADD_CASHFLOW", "ADD_GOAL", "ADD_FITNESS", "ADD_REVISION")) {
-                    return@runCatching null
+        fun parseActionProposals(rawText: String): Pair<String, List<AiActionProposal>> {
+            val matches = PROPOSAL_REGEX.findAll(rawText).toList()
+            if (matches.isEmpty()) return rawText.trim() to emptyList()
+            var cleanText = rawText
+            val proposals = mutableListOf<AiActionProposal>()
+            val seenFingerprints = mutableSetOf<String>()
+            matches.forEach { match ->
+                cleanText = cleanText.replace(match.value, "")
+                AiProposalValidator.parseAndValidateJson(match.groupValues[1]).forEach { valid ->
+                    val fp = AiProposalValidator.fingerprint(valid)
+                    if (seenFingerprints.add(fp)) proposals.add(valid)
                 }
-                val title = obj.optString("title").trim().ifBlank { "Item" }
-                AiActionProposal(
-                    actionType = actionType,
-                    title = title,
-                    summary = obj.optString("summary", title),
-                    category = obj.optString("category", "Personal"),
-                    amount = obj.optDouble("amount", 0.0),
-                    entryType = obj.optString("entryType", "EXPENSE").uppercase(Locale.US),
-                    date = obj.optString("date", ""),
-                    targetValue = obj.optDouble("targetValue", 100.0),
-                    unit = obj.optString("unit", "%"),
-                    weightKg = obj.optDouble("weightKg", 0.0),
-                    subject = obj.optString("subject", title),
-                    durationMinutes = obj.optInt("durationMinutes", 60).coerceAtLeast(10)
-                )
-            }.getOrNull()
-            return cleanText to proposal
+            }
+            return cleanText.trim() to proposals
+        }
+
+        fun parseActionProposal(rawText: String): Pair<String, AiActionProposal?> {
+            val (clean, list) = parseActionProposals(rawText)
+            return clean to list.firstOrNull()
         }
     }
 
@@ -148,7 +141,7 @@ class LifeLedgerAiService {
             modelName = PRIMARY_MODEL,
             generationConfig = generationConfig {
                 temperature = 0.5f
-                maxOutputTokens = 1280
+                maxOutputTokens = 4096
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
                 }
@@ -162,7 +155,7 @@ class LifeLedgerAiService {
             modelName = FALLBACK_MODEL,
             generationConfig = generationConfig {
                 temperature = 0.5f
-                maxOutputTokens = 1280
+                maxOutputTokens = 4096
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -254,7 +247,23 @@ class LifeLedgerAiService {
         includeWorkspaceContext: Boolean
     ): Flow<String> = flow {
         val langName = languageDirective(state.settings.language)
-        val pastTurns = history.filter { it.text.isNotBlank() }.takeLast(12).map { msg ->
+        // Ensure strict user/model role alternation and start with a user turn
+        val filtered = history.filter { it.text.isNotBlank() }.takeLast(12)
+        val normalized = mutableListOf<AiChatMessage>()
+        filtered.forEach { msg ->
+            if (normalized.isEmpty() && !msg.isUser) return@forEach
+            val last = normalized.lastOrNull()
+            if (last != null && last.isUser == msg.isUser) {
+                normalized[normalized.lastIndex] = last.copy(text = "${last.text}\n${msg.text}")
+            } else {
+                normalized.add(msg)
+            }
+        }
+        // Keep trailing turn as model before sending the new user message
+        if (normalized.lastOrNull()?.isUser == true) {
+            normalized.removeAt(normalized.lastIndex)
+        }
+        val pastTurns = normalized.map { msg ->
             content(role = if (msg.isUser) "user" else "model") {
                 text(msg.text)
             }

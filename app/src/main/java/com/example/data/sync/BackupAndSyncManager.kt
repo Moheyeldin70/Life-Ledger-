@@ -45,6 +45,39 @@ data class CsvImportResult(
     val skippedInvalidCount: Int
 )
 
+enum class PasswordStrength { TOO_SHORT, WEAK, FAIR, STRONG }
+
+data class PasswordValidation(
+    val strength: PasswordStrength,
+    val isAcceptable: Boolean,
+    val message: String
+)
+
+data class BackupPreview(
+    val schemaVersion: Int,
+    val exportedAtMillis: Long,
+    val backupFormatVersion: Int,
+    val isEncrypted: Boolean,
+    val entityCounts: Map<String, Int>,
+    val duplicateCounts: Map<String, Int>,
+    val hasUiCustomization: Boolean
+) {
+    val totalRecords: Int get() = entityCounts.values.sum()
+    val totalDuplicates: Int get() = duplicateCounts.values.sum()
+}
+
+data class RestoreResult(
+    val insertedOrUpdated: Int,
+    val keptNewerLocal: Int,
+    val skippedInvalid: Int,
+    val duplicatesDetected: Int,
+    val sectionBreakdown: Map<String, Int>,
+    val errors: List<String>,
+    val syncedAtMillis: Long
+) {
+    fun toMergeStats() = MergeStats(insertedOrUpdated, keptNewerLocal, syncedAtMillis)
+}
+
 data class DataIntegrityReport(
     val duplicateTodoIds: List<String> = emptyList(),
     val duplicateCashflowIds: List<String> = emptyList(),
@@ -143,182 +176,341 @@ class BackupAndSyncManager(
     /**
      * Conflict-safe timestamp merge: for every record ID (or date key for habit_logs),
      * keeps whichever version has the newer `updatedAt` timestamp.
+     * Preserves compatibility with v1..v4 backup payloads.
      */
     suspend fun importAndMergeJson(
         jsonContent: String,
+        selectedSections: Set<String>? = null,
         onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
-    ): Result<MergeStats> = withContext(Dispatchers.IO) {
+    ): Result<MergeStats> = importAndMergeJsonDetailed(
+        jsonContent = jsonContent,
+        selectedSections = selectedSections,
+        onRestoreUiCustomization = onRestoreUiCustomization
+    ).map { it.toMergeStats() }
+
+    suspend fun importAndMergeJsonDetailed(
+        jsonContent: String,
+        selectedSections: Set<String>? = null,
+        onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
+    ): Result<RestoreResult> = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject(jsonContent)
-            // Reject encrypted envelope if someone passed it directly to plain JSON merge
             if (root.optBoolean("encrypted", false) && root.has("ciphertext")) {
                 return@withContext Result.failure(IllegalArgumentException("Encrypted backup requires password decryption"))
             }
 
             var updated = 0
             var keptLocal = 0
+            var skippedInvalid = 0
+            var duplicatesDetected = 0
+            val sectionBreakdown = linkedMapOf<String, Int>()
+            val errors = mutableListOf<String>()
+
+            fun shouldInclude(sectionKey: String): Boolean =
+                selectedSections == null || sectionKey in selectedSections
 
             fun <T> mergeList(
                 arrayKey: String,
                 existingMap: Map<String, Pair<Long, T>>,
                 parse: (JSONObject) -> Pair<String, Pair<Long, T>>
             ): List<T> {
+                if (!shouldInclude(arrayKey)) return emptyList()
                 val arr = root.optJSONArray(arrayKey) ?: return emptyList()
                 val toUpsert = mutableListOf<T>()
+                var sectionCount = 0
+                val seenInPayload = HashSet<String>()
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val (id, incoming) = parse(obj)
-                    val local = existingMap[id]
-                    if (local == null || incoming.first >= local.first) {
-                        toUpsert.add(incoming.second)
-                        updated++
-                    } else {
-                        keptLocal++
+                    try {
+                        val obj = arr.getJSONObject(i)
+                        val (id, incoming) = parse(obj)
+                        if (id.isBlank()) {
+                            skippedInvalid++
+                            continue
+                        }
+                        if (!seenInPayload.add(id)) {
+                            duplicatesDetected++
+                            continue
+                        }
+                        val local = existingMap[id]
+                        if (local == null) {
+                            toUpsert.add(incoming.second)
+                            updated++
+                            sectionCount++
+                        } else if (incoming.first >= local.first) {
+                            duplicatesDetected++
+                            toUpsert.add(incoming.second)
+                            updated++
+                            sectionCount++
+                        } else {
+                            duplicatesDetected++
+                            keptLocal++
+                        }
+                    } catch (e: Exception) {
+                        skippedInvalid++
+                        if (errors.size < 12) {
+                            errors.add("$arrayKey[$i]: ${e.message ?: "malformed record"}")
+                        }
                     }
                 }
+                if (sectionCount > 0) sectionBreakdown[arrayKey] = sectionCount
                 return toUpsert
             }
 
-            val todoMap = dao.getAllTodosOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("todos", todoMap) { o ->
-                val item = TrashCodec.todoFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertTodos(it) }
+            if (shouldInclude("todos")) {
+                val todoMap = dao.getAllTodosOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("todos", todoMap) { o ->
+                    val item = TrashCodec.todoFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertTodos(it) }
+            }
 
-            val plannerMap = dao.getAllPlannerBlocksOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("plannerBlocks", plannerMap) { o ->
-                val item = TrashCodec.plannerFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertPlannerBlocks(it) }
+            if (shouldInclude("plannerBlocks")) {
+                val plannerMap = dao.getAllPlannerBlocksOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("plannerBlocks", plannerMap) { o ->
+                    val item = TrashCodec.plannerFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertPlannerBlocks(it) }
+            }
 
-            val japanMap = dao.getAllJapanExpensesOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("japanExpenses", japanMap) { o ->
-                val item = TrashCodec.japanFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertJapanExpenses(it) }
+            if (shouldInclude("japanExpenses")) {
+                val japanMap = dao.getAllJapanExpensesOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("japanExpenses", japanMap) { o ->
+                    val item = TrashCodec.japanFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertJapanExpenses(it) }
+            }
 
-            val cfMap = dao.getAllCashflowOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("cashflowEntries", cfMap) { o ->
-                val item = TrashCodec.cashflowFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertCashflowEntries(it) }
+            if (shouldInclude("cashflowEntries")) {
+                val cfMap = dao.getAllCashflowOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("cashflowEntries", cfMap) { o ->
+                    val item = TrashCodec.cashflowFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertCashflowEntries(it) }
+            }
 
-            val rulesMap = dao.getAllBudgetRulesOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("budgetRules", rulesMap) { o ->
-                val item = TrashCodec.budgetRuleFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertBudgetRules(it) }
+            if (shouldInclude("budgetRules")) {
+                val rulesMap = dao.getAllBudgetRulesOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("budgetRules", rulesMap) { o ->
+                    val item = TrashCodec.budgetRuleFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertBudgetRules(it) }
+            }
 
-            val fitMap = dao.getAllFitnessRecordsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("fitnessRecords", fitMap) { o ->
-                val item = TrashCodec.fitnessFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertFitnessRecords(it) }
+            if (shouldInclude("fitnessRecords")) {
+                val fitMap = dao.getAllFitnessRecordsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("fitnessRecords", fitMap) { o ->
+                    val item = TrashCodec.fitnessFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertFitnessRecords(it) }
+            }
 
-            val tutMap = dao.getAllTutoringSessionsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("tutoringSessions", tutMap) { o ->
-                val item = TrashCodec.tutoringFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertTutoringSessions(it) }
+            if (shouldInclude("tutoringSessions")) {
+                val tutMap = dao.getAllTutoringSessionsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("tutoringSessions", tutMap) { o ->
+                    val item = TrashCodec.tutoringFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertTutoringSessions(it) }
+            }
 
-            val revMap = dao.getAllRevisionBlocksOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("revisionBlocks", revMap) { o ->
-                val item = TrashCodec.revisionFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertRevisionBlocks(it) }
+            if (shouldInclude("revisionBlocks")) {
+                val revMap = dao.getAllRevisionBlocksOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("revisionBlocks", revMap) { o ->
+                    val item = TrashCodec.revisionFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertRevisionBlocks(it) }
+            }
 
-            val habMap = dao.getAllHabitLogsOnce().associate { it.date to (it.updatedAt to it) }
-            mergeList("habitLogs", habMap) { o ->
-                val item = TrashCodec.habitFromJson(o)
-                item.date to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertHabitLogs(it) }
+            if (shouldInclude("habitLogs")) {
+                val habMap = dao.getAllHabitLogsOnce().associate { it.date to (it.updatedAt to it) }
+                mergeList("habitLogs", habMap) { o ->
+                    val item = TrashCodec.habitFromJson(o)
+                    item.date to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertHabitLogs(it) }
+            }
 
-            val medMap = dao.getAllMediaItemsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("mediaItems", medMap) { o ->
-                val item = TrashCodec.mediaFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertMediaItems(it) }
+            if (shouldInclude("mediaItems")) {
+                val medMap = dao.getAllMediaItemsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("mediaItems", medMap) { o ->
+                    val item = TrashCodec.mediaFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertMediaItems(it) }
+            }
 
-            val customTableMap = dao.getAllCustomTrackerTablesOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("customTrackerTables", customTableMap) { o ->
-                val item = TrashCodec.customTableFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertCustomTrackerTables(it) }
+            if (shouldInclude("customTrackerTables")) {
+                val customTableMap = dao.getAllCustomTrackerTablesOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("customTrackerTables", customTableMap) { o ->
+                    val item = TrashCodec.customTableFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertCustomTrackerTables(it) }
+            }
 
-            val customRowMap = dao.getAllCustomTrackerRowsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("customTrackerRows", customRowMap) { o ->
-                val item = TrashCodec.customRowFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertCustomTrackerRows(it) }
+            if (shouldInclude("customTrackerRows")) {
+                val customRowMap = dao.getAllCustomTrackerRowsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("customTrackerRows", customRowMap) { o ->
+                    val item = TrashCodec.customRowFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertCustomTrackerRows(it) }
+            }
 
-            val goalMap = dao.getAllGoalsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("goals", goalMap) { o ->
-                val item = TrashCodec.goalFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoals(it) }
+            if (shouldInclude("goals")) {
+                val goalMap = dao.getAllGoalsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("goals", goalMap) { o ->
+                    val item = TrashCodec.goalFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoals(it) }
+            }
 
-            val msMap = dao.getAllGoalMilestonesOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("goalMilestones", msMap) { o ->
-                val item = TrashCodec.milestoneFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoalMilestones(it) }
+            if (shouldInclude("goalMilestones")) {
+                val msMap = dao.getAllGoalMilestonesOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("goalMilestones", msMap) { o ->
+                    val item = TrashCodec.milestoneFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoalMilestones(it) }
+            }
 
-            val logMap = dao.getAllGoalProgressLogsOnce().associate { it.id to (it.updatedAt to it) }
-            mergeList("goalProgressLogs", logMap) { o ->
-                val item = TrashCodec.goalLogFromJson(o)
-                item.id to (item.updatedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoalProgressLogs(it) }
+            if (shouldInclude("goalProgressLogs")) {
+                val logMap = dao.getAllGoalProgressLogsOnce().associate { it.id to (it.updatedAt to it) }
+                mergeList("goalProgressLogs", logMap) { o ->
+                    val item = TrashCodec.goalLogFromJson(o)
+                    item.id to (item.updatedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertGoalProgressLogs(it) }
+            }
 
-            val trashMap = dao.getAllTrashItemsOnce().associate { it.id to (it.deletedAt to it) }
-            mergeList("trashItems", trashMap) { o ->
-                val item = com.example.data.model.TrashItem(
-                    id = o.getString("id"),
-                    entityType = o.getString("entityType"),
-                    entityId = o.getString("entityId"),
-                    title = o.optString("title", ""),
-                    payloadJson = o.getString("payloadJson"),
-                    deletedAt = o.optLong("deletedAt", 0L)
-                )
-                item.id to (item.deletedAt to item)
-            }.takeIf { it.isNotEmpty() }?.let { dao.upsertTrashItems(it) }
+            if (shouldInclude("trashItems")) {
+                val trashMap = dao.getAllTrashItemsOnce().associate { it.id to (it.deletedAt to it) }
+                mergeList("trashItems", trashMap) { o ->
+                    val item = com.example.data.model.TrashItem(
+                        id = o.getString("id"),
+                        entityType = o.getString("entityType"),
+                        entityId = o.getString("entityId"),
+                        title = o.optString("title", ""),
+                        payloadJson = o.getString("payloadJson"),
+                        deletedAt = o.optLong("deletedAt", 0L)
+                    )
+                    item.id to (item.deletedAt to item)
+                }.takeIf { it.isNotEmpty() }?.let { dao.upsertTrashItems(it) }
+            }
 
             val uiCustomization = root.optJSONObject("uiCustomization")
-            if (uiCustomization != null && onRestoreUiCustomization != null) {
+            if (uiCustomization != null && onRestoreUiCustomization != null && shouldInclude("uiCustomization")) {
                 onRestoreUiCustomization.invoke(uiCustomization)
             }
 
-            Result.success(MergeStats(updated, keptLocal, System.currentTimeMillis()))
+            Result.success(
+                RestoreResult(
+                    insertedOrUpdated = updated,
+                    keptNewerLocal = keptLocal,
+                    skippedInvalid = skippedInvalid,
+                    duplicatesDetected = duplicatesDetected,
+                    sectionBreakdown = sectionBreakdown,
+                    errors = errors,
+                    syncedAtMillis = System.currentTimeMillis()
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    // --- Encrypted Backups (AES-256-GCM + PBKDF2WithHmacSHA256) ---
+    /**
+     * Generates a non-destructive restore preview (counts + duplicate IDs per entity section)
+     * without modifying the local database.
+     */
+    suspend fun previewPlainBackup(
+        plainJson: String,
+        isEncryptedOrigin: Boolean = false,
+        backupFormatVersion: Int = 1
+    ): Result<BackupPreview> = withContext(Dispatchers.IO) {
+        try {
+            val root = JSONObject(plainJson)
+            if (root.optBoolean("encrypted", false) && root.has("ciphertext")) {
+                return@withContext Result.failure(IllegalArgumentException("Decrypt backup before previewing"))
+            }
+            val entityCounts = linkedMapOf<String, Int>()
+            val duplicateCounts = linkedMapOf<String, Int>()
+
+            fun countSection(key: String, existingIds: Set<String>, idField: String = "id") {
+                val arr = root.optJSONArray(key) ?: return
+                if (arr.length() == 0) return
+                entityCounts[key] = arr.length()
+                var dups = 0
+                for (i in 0 until arr.length()) {
+                    val id = arr.optJSONObject(i)?.optString(idField, "").orEmpty()
+                    if (id.isNotBlank() && id in existingIds) dups++
+                }
+                if (dups > 0) duplicateCounts[key] = dups
+            }
+
+            countSection("todos", dao.getAllTodosOnce().map { it.id }.toSet())
+            countSection("plannerBlocks", dao.getAllPlannerBlocksOnce().map { it.id }.toSet())
+            countSection("japanExpenses", dao.getAllJapanExpensesOnce().map { it.id }.toSet())
+            countSection("cashflowEntries", dao.getAllCashflowOnce().map { it.id }.toSet())
+            countSection("budgetRules", dao.getAllBudgetRulesOnce().map { it.id }.toSet())
+            countSection("fitnessRecords", dao.getAllFitnessRecordsOnce().map { it.id }.toSet())
+            countSection("tutoringSessions", dao.getAllTutoringSessionsOnce().map { it.id }.toSet())
+            countSection("revisionBlocks", dao.getAllRevisionBlocksOnce().map { it.id }.toSet())
+            countSection("habitLogs", dao.getAllHabitLogsOnce().map { it.date }.toSet(), idField = "date")
+            countSection("mediaItems", dao.getAllMediaItemsOnce().map { it.id }.toSet())
+            countSection("customTrackerTables", dao.getAllCustomTrackerTablesOnce().map { it.id }.toSet())
+            countSection("customTrackerRows", dao.getAllCustomTrackerRowsOnce().map { it.id }.toSet())
+            countSection("goals", dao.getAllGoalsOnce().map { it.id }.toSet())
+            countSection("goalMilestones", dao.getAllGoalMilestonesOnce().map { it.id }.toSet())
+            countSection("goalProgressLogs", dao.getAllGoalProgressLogsOnce().map { it.id }.toSet())
+            countSection("trashItems", dao.getAllTrashItemsOnce().map { it.id }.toSet())
+
+            Result.success(
+                BackupPreview(
+                    schemaVersion = root.optInt("schemaVersion", 1),
+                    exportedAtMillis = root.optLong("exportedAt", 0L),
+                    backupFormatVersion = backupFormatVersion,
+                    isEncrypted = isEncryptedOrigin,
+                    entityCounts = entityCounts,
+                    duplicateCounts = duplicateCounts,
+                    hasUiCustomization = root.has("uiCustomization")
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Encrypted Backups v2 (AES-256-GCM + AAD + PBKDF2WithHmacSHA256 210,000 iterations) ---
 
     suspend fun exportEncryptedBackup(settings: UserSettings, password: String): Result<String> = withContext(Dispatchers.IO) {
         try {
-            if (password.length < 4) {
-                return@withContext Result.failure(IllegalArgumentException("Password must be at least 4 characters"))
+            val validation = validateBackupPassword(password)
+            if (!validation.isAcceptable) {
+                return@withContext Result.failure(IllegalArgumentException(validation.message))
             }
             val plainJson = exportAllToJson(settings)
+            val createdAt = System.currentTimeMillis()
             val random = SecureRandom()
             val salt = ByteArray(16).also { random.nextBytes(it) }
             val iv = ByteArray(12).also { random.nextBytes(it) }
-            val keySpec = deriveAesKey(password, salt, PBKDF2_ITERATIONS)
+            val aad = buildBackupHeaderAad(
+                format = BACKUP_FORMAT_NAME,
+                version = ENCRYPTED_FORMAT_VERSION,
+                kdf = KDF_ALGORITHM,
+                iterations = PBKDF2_ITERATIONS_V2,
+                createdAt = createdAt
+            )
+            val keySpec = deriveAesKey(password, salt, PBKDF2_ITERATIONS_V2)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(128, iv))
+            cipher.updateAAD(aad)
             val encryptedBytes = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
 
             val envelope = JSONObject().apply {
-                put("format", "LIFELEDGER_ENCRYPTED_BACKUP")
-                put("version", 1)
+                put("format", BACKUP_FORMAT_NAME)
+                put("version", ENCRYPTED_FORMAT_VERSION)
                 put("encrypted", true)
-                put("kdf", "PBKDF2WithHmacSHA256")
-                put("iterations", PBKDF2_ITERATIONS)
+                put("kdf", KDF_ALGORITHM)
+                put("iterations", PBKDF2_ITERATIONS_V2)
+                put("aadBound", true)
                 put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
                 put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
                 put("ciphertext", Base64.encodeToString(encryptedBytes, Base64.NO_WRAP))
-                put("createdAt", System.currentTimeMillis())
+                put("createdAt", createdAt)
             }
             Result.success(envelope.toString(2))
         } catch (e: Exception) {
@@ -326,63 +518,138 @@ class BackupAndSyncManager(
         }
     }
 
-    suspend fun importEncryptedBackup(
+    /**
+     * Decrypts an encrypted backup envelope (v1 or v2 with AAD verification) into plain JSON
+     * without mutating the database. Used by Restore Preview and Import.
+     */
+    suspend fun decryptBackupEnvelope(
         encryptedContent: String,
-        password: String,
-        onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
-    ): Result<MergeStats> = withContext(Dispatchers.IO) {
+        password: String
+    ): Result<Pair<String, Int>> = withContext(Dispatchers.IO) {
         try {
             val env = JSONObject(encryptedContent)
             if (!env.optBoolean("encrypted", false)) {
-                return@withContext importAndMergeJson(encryptedContent, onRestoreUiCustomization)
+                return@withContext Result.success(encryptedContent to 0)
             }
-            val iterations = env.optInt("iterations", PBKDF2_ITERATIONS).coerceIn(10_000, 500_000)
+            val version = env.optInt("version", 1)
+            val format = env.optString("format", BACKUP_FORMAT_NAME)
+            val kdf = env.optString("kdf", KDF_ALGORITHM)
+            if (kdf != KDF_ALGORITHM) {
+                return@withContext Result.failure(IllegalArgumentException("Unsupported KDF algorithm: $kdf"))
+            }
+            val iterations = env.optInt("iterations", PBKDF2_ITERATIONS_V1).coerceIn(10_000, 600_000)
             val salt = Base64.decode(env.getString("salt"), Base64.DEFAULT)
             val iv = Base64.decode(env.getString("iv"), Base64.DEFAULT)
             val ciphertext = Base64.decode(env.getString("ciphertext"), Base64.DEFAULT)
+            if (salt.size < 8 || iv.size != 12 || ciphertext.size < 16) {
+                return@withContext Result.failure(IllegalArgumentException("Corrupted encrypted backup header or payload"))
+            }
 
             val keySpec = deriveAesKey(password, salt, iterations)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, iv))
+            if (version >= 2 && env.optBoolean("aadBound", true)) {
+                val createdAt = env.optLong("createdAt", 0L)
+                val aad = buildBackupHeaderAad(format, version, kdf, iterations, createdAt)
+                cipher.updateAAD(aad)
+            }
             val decryptedBytes = cipher.doFinal(ciphertext)
             val plainJson = String(decryptedBytes, Charsets.UTF_8)
-            importAndMergeJson(plainJson, onRestoreUiCustomization)
+            Result.success(plainJson to version)
         } catch (e: Exception) {
-            Result.failure(IllegalArgumentException("Decryption failed: invalid password or corrupted backup", e))
+            Result.failure(IllegalArgumentException("Decryption failed: invalid password or tampered/corrupted backup", e))
         }
     }
 
-    private fun deriveAesKey(password: String, salt: ByteArray, iterations: Int): SecretKeySpec {
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
-        val secret = factory.generateSecret(spec)
-        return SecretKeySpec(secret.encoded, "AES")
+    suspend fun importEncryptedBackup(
+        encryptedContent: String,
+        password: String,
+        selectedSections: Set<String>? = null,
+        onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
+    ): Result<MergeStats> = importEncryptedBackupDetailed(
+        encryptedContent = encryptedContent,
+        password = password,
+        selectedSections = selectedSections,
+        onRestoreUiCustomization = onRestoreUiCustomization
+    ).map { it.toMergeStats() }
+
+    suspend fun importEncryptedBackupDetailed(
+        encryptedContent: String,
+        password: String,
+        selectedSections: Set<String>? = null,
+        onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
+    ): Result<RestoreResult> = withContext(Dispatchers.IO) {
+        val decrypted = decryptBackupEnvelope(encryptedContent, password)
+        val (plainJson, _) = decrypted.getOrElse { return@withContext Result.failure(it) }
+        importAndMergeJsonDetailed(plainJson, selectedSections, onRestoreUiCustomization)
     }
 
-    // --- Automatic Local Backups ---
+    private fun buildBackupHeaderAad(
+        format: String,
+        version: Int,
+        kdf: String,
+        iterations: Int,
+        createdAt: Long
+    ): ByteArray = "$format|$version|$kdf|$iterations|$createdAt".toByteArray(Charsets.UTF_8)
+
+    private fun deriveAesKey(password: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val chars = password.toCharArray()
+        return try {
+            val factory = SecretKeyFactory.getInstance(KDF_ALGORITHM)
+            val spec = PBEKeySpec(chars, salt, iterations, 256)
+            val secret = factory.generateSecret(spec)
+            SecretKeySpec(secret.encoded, "AES")
+        } finally {
+            chars.fill('\u0000')
+        }
+    }
+
+    // --- Automatic Local Backups (Atomic write + retention policy) ---
 
     private fun autoBackupDir(): File = File(context.filesDir, "auto_backups").apply { mkdirs() }
 
-    suspend fun createAutoBackup(settings: UserSettings, reason: String = "auto"): Result<AutoBackupMeta> = withContext(Dispatchers.IO) {
+    suspend fun createAutoBackup(
+        settings: UserSettings,
+        reason: String = "auto",
+        maxRetainedCount: Int = DEFAULT_MAX_AUTO_BACKUPS,
+        maxAgeDays: Int = DEFAULT_MAX_AUTO_BACKUP_AGE_DAYS
+    ): Result<AutoBackupMeta> = withContext(Dispatchers.IO) {
         try {
             val dir = autoBackupDir()
             val now = System.currentTimeMillis()
             val safeReason = reason.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(16).ifBlank { "auto" }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now))
-            val file = File(dir, "backup_${stamp}_$safeReason.json")
+            val target = File(dir, "backup_${stamp}_$safeReason.json")
+            val temp = File(dir, "${target.name}.tmp")
             val json = exportAllToJson(settings)
-            file.writeText(json)
+            temp.writeText(json)
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
 
-            // Retain latest 12 auto-backups
-            val sorted = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
-                ?.sortedByDescending { it.lastModified() }
-                ?: emptyList()
-            sorted.drop(12).forEach { it.delete() }
-
-            Result.success(AutoBackupMeta(file.name, file.lastModified(), file.length()))
+            pruneAutoBackups(dir, now, maxRetainedCount, maxAgeDays)
+            Result.success(AutoBackupMeta(target.name, target.lastModified(), target.length()))
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun pruneAutoBackups(dir: File, nowMillis: Long, maxCount: Int, maxAgeDays: Int) {
+        val maxAgeMs = maxAgeDays.coerceAtLeast(1) * 86_400_000L
+        val sorted = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+        sorted.forEachIndexed { idx, file ->
+            val expired = (nowMillis - file.lastModified()) > maxAgeMs && idx >= 3
+            val overLimit = idx >= maxCount.coerceAtLeast(1)
+            if (expired || overLimit) {
+                file.delete()
+            }
+        }
+        // Clean up any stale interrupted .tmp files older than 1 hour
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".tmp") && (nowMillis - f.lastModified()) > 3_600_000L }
+            ?.forEach { it.delete() }
     }
 
     suspend fun listAutoBackups(): List<AutoBackupMeta> = withContext(Dispatchers.IO) {
@@ -393,13 +660,22 @@ class BackupAndSyncManager(
             ?: emptyList()
     }
 
+    suspend fun readAutoBackupJson(fileName: String): Result<String> = withContext(Dispatchers.IO) {
+        val safeName = File(fileName).name
+        val file = File(autoBackupDir(), safeName)
+        if (!file.exists()) return@withContext Result.failure(IllegalArgumentException("Backup file not found"))
+        runCatching { file.readText() }
+    }
+
     suspend fun restoreAutoBackup(
         fileName: String,
+        selectedSections: Set<String>? = null,
         onRestoreUiCustomization: (suspend (JSONObject) -> Unit)? = null
     ): Result<MergeStats> = withContext(Dispatchers.IO) {
-        val file = File(autoBackupDir(), fileName)
+        val safeName = File(fileName).name
+        val file = File(autoBackupDir(), safeName)
         if (!file.exists()) return@withContext Result.failure(IllegalArgumentException("Backup file not found"))
-        importAndMergeJson(file.readText(), onRestoreUiCustomization)
+        importAndMergeJson(file.readText(), selectedSections, onRestoreUiCustomization)
     }
 
     // --- Cloud Sync Snapshot ---
@@ -838,6 +1114,46 @@ class BackupAndSyncManager(
     }
 
     companion object {
-        private const val PBKDF2_ITERATIONS = 65_536
+        const val BACKUP_FORMAT_NAME = "LIFELEDGER_ENCRYPTED_BACKUP"
+        const val ENCRYPTED_FORMAT_VERSION = 2
+        const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
+        const val PBKDF2_ITERATIONS_V1 = 65_536
+        const val PBKDF2_ITERATIONS_V2 = 210_000
+        const val MIN_PASSWORD_LENGTH = 8
+        const val DEFAULT_MAX_AUTO_BACKUPS = 12
+        const val DEFAULT_MAX_AUTO_BACKUP_AGE_DAYS = 30
+
+        fun validateBackupPassword(password: String): PasswordValidation {
+            if (password.length < MIN_PASSWORD_LENGTH) {
+                return PasswordValidation(
+                    strength = PasswordStrength.TOO_SHORT,
+                    isAcceptable = false,
+                    message = "Password must be at least $MIN_PASSWORD_LENGTH characters"
+                )
+            }
+            var classes = 0
+            if (password.any { it.isUpperCase() }) classes++
+            if (password.any { it.isLowerCase() }) classes++
+            if (password.any { it.isDigit() }) classes++
+            if (password.any { !it.isLetterOrDigit() }) classes++
+            val lengthBonus = password.length >= 12
+            return when {
+                (classes >= 3 && lengthBonus) || classes == 4 -> PasswordValidation(
+                    strength = PasswordStrength.STRONG,
+                    isAcceptable = true,
+                    message = "Strong password"
+                )
+                classes >= 2 && password.length >= 8 -> PasswordValidation(
+                    strength = PasswordStrength.FAIR,
+                    isAcceptable = true,
+                    message = "Acceptable — consider adding symbols or length"
+                )
+                else -> PasswordValidation(
+                    strength = PasswordStrength.WEAK,
+                    isAcceptable = true,
+                    message = "Weak — mix upper/lower letters, numbers, and symbols"
+                )
+            }
+        }
     }
 }

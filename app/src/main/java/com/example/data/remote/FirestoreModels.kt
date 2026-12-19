@@ -6,6 +6,9 @@ import com.example.data.model.CashflowEntry
 import com.example.data.model.CustomTrackerRow
 import com.example.data.model.CustomTrackerTable
 import com.example.data.model.FitnessRecord
+import com.example.data.model.Goal
+import com.example.data.model.GoalMilestone
+import com.example.data.model.GoalProgressLog
 import com.example.data.model.HabitLog
 import com.example.data.model.JapanExpense
 import com.example.data.model.MediaItem
@@ -633,7 +636,7 @@ internal fun CustomTrackerTable.toFirestoreUpdateMap(): Map<String, Any> = mapOf
     "title" to title.trim().take(160),
     "description" to description.take(500),
     "templateKey" to templateKey.trim().take(64),
-    "viewMode" to if (viewMode in listOf("CARDS", "TABLE", "GRID", "SCHEDULE", "CHART")) viewMode else "CARDS",
+    "viewMode" to if (viewMode in listOf("CARDS", "TABLE", "GRID", "SCHEDULE", "CHART", "KANBAN", "CALENDAR", "GALLERY")) viewMode else "CARDS",
     "columnsJson" to columnsJson.take(16000),
     "accentColorHex" to accentColorHex,
     "sortOrder" to sortOrder.coerceIn(0, 10000),
@@ -664,3 +667,152 @@ internal fun CustomTrackerRow.toFirestoreCreateMap(userId: String): Map<String, 
         "userId" to userId,
         "createdAt" to FieldValue.serverTimestamp()
     )
+
+@Keep
+@IgnoreExtraProperties
+data class GoalDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val category: String = "Personal",
+    val targetValue: Double = 100.0,
+    val currentValue: Double = 0.0,
+    val unit: String = "%",
+    val deadline: String = "",
+    val linkedTodoCategory: String = "",
+    val linkedTrackerId: String = "",
+    val completed: Boolean = false,
+    val accentColorHex: Long = 0xFFF97316,
+    val sortOrder: Int = 0,
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity() = Goal(
+        id = id,
+        title = title,
+        description = description,
+        category = category,
+        targetValue = targetValue,
+        currentValue = currentValue,
+        unit = unit,
+        deadline = deadline,
+        linkedTodoCategory = linkedTodoCategory,
+        linkedTrackerId = linkedTrackerId,
+        isCompleted = completed,
+        accentColorHex = accentColorHex,
+        sortOrder = sortOrder,
+        updatedAt = updatedAtMillis
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class GoalMilestoneDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val goalId: String = "",
+    val title: String = "",
+    val targetThreshold: Double = 0.0,
+    val completed: Boolean = false,
+    val completedAtMillis: Long? = null,
+    val sortOrder: Int = 0,
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity() = GoalMilestone(
+        id = id,
+        goalId = goalId,
+        title = title,
+        targetThreshold = targetThreshold,
+        isCompleted = completed,
+        completedAt = completedAtMillis,
+        sortOrder = sortOrder,
+        updatedAt = updatedAtMillis
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class GoalProgressLogDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val goalId: String = "",
+    val date: String = "",
+    val valueDelta: Double = 0.0,
+    val totalAfter: Double = 0.0,
+    val note: String = "",
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity() = GoalProgressLog(
+        id = id,
+        goalId = goalId,
+        date = date,
+        valueDelta = valueDelta,
+        totalAfter = totalAfter,
+        note = note,
+        updatedAt = updatedAtMillis
+    )
+}
+
+internal fun Goal.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "title" to title.trim().take(200),
+    "description" to description.take(1000),
+    "category" to category.trim().take(60),
+    "targetValue" to targetValue.coerceIn(0.0, 1000000000.0),
+    "currentValue" to currentValue.coerceIn(0.0, 1000000000.0),
+    "unit" to unit.trim().take(32),
+    "deadline" to deadline.trim().take(32),
+    "linkedTodoCategory" to linkedTodoCategory.trim().take(60),
+    "linkedTrackerId" to linkedTrackerId.trim().take(128),
+    "completed" to isCompleted,
+    "accentColorHex" to accentColorHex,
+    "sortOrder" to sortOrder.coerceIn(0, 10000),
+    "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
+    "updatedAt" to FieldValue.serverTimestamp()
+)
+
+internal fun Goal.toFirestoreCreateMap(userId: String): Map<String, Any> =
+    toFirestoreUpdateMap() + mapOf(
+        "userId" to userId,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+
+@Suppress("UNCHECKED_CAST")
+internal fun GoalMilestone.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "goalId" to goalId.trim().take(128),
+    "title" to title.trim().take(200),
+    "targetThreshold" to targetThreshold.coerceIn(0.0, 1000000000.0),
+    "completed" to isCompleted,
+    "completedAtMillis" to completedAt?.coerceAtLeast(0L),
+    "sortOrder" to sortOrder.coerceIn(0, 10000),
+    "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
+    "updatedAt" to FieldValue.serverTimestamp()
+).filterValues { it != null } as Map<String, Any>
+
+internal fun GoalMilestone.toFirestoreCreateMap(userId: String): Map<String, Any> =
+    toFirestoreUpdateMap() + mapOf(
+        "userId" to userId,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+
+internal fun GoalProgressLog.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "goalId" to goalId.trim().take(128),
+    "date" to date.trim().take(32),
+    "valueDelta" to valueDelta.coerceIn(-1000000000.0, 1000000000.0),
+    "totalAfter" to totalAfter.coerceIn(0.0, 1000000000.0),
+    "note" to note.take(1000),
+    "updatedAtMillis" to updatedAt.coerceAtLeast(0L),
+    "updatedAt" to FieldValue.serverTimestamp()
+)
+
+internal fun GoalProgressLog.toFirestoreCreateMap(userId: String): Map<String, Any> =
+    toFirestoreUpdateMap() + mapOf(
+        "userId" to userId,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+

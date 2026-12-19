@@ -22,7 +22,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-enum class RangePreset { SEVEN_DAYS, THIRTY_DAYS, NINETY_DAYS, ALL_TIME, CUSTOM }
+enum class RangePreset { SEVEN_DAYS, THIRTY_DAYS, NINETY_DAYS, ONE_YEAR, ALL_TIME, CUSTOM }
 
 data class AnalyticsRangeFilter(
     val preset: RangePreset = RangePreset.THIRTY_DAYS,
@@ -103,6 +103,33 @@ data class SmartInsight(
     val trackerRoute: String = ""
 )
 
+data class WindowComparison(
+    val previousStartIso: String,
+    val previousEndIso: String,
+    val previousExpense: Double,
+    val previousIncome: Double,
+    val previousCompletedTasks: Int,
+    val expenseChangePct: Double?,
+    val incomeChangePct: Double?,
+    val taskCompletionDelta: Int
+)
+
+data class SpendingAnomaly(
+    val category: String,
+    val currentAmount: Double,
+    val previousAmount: Double,
+    val ratioToPrevious: Double
+)
+
+data class GoalPaceForecast(
+    val goalId: String,
+    val goalTitle: String,
+    val dailyPace: Double,
+    val projectedCompletionIso: String,
+    val isOnTrackForDeadline: Boolean?,
+    val sampleLogCount: Int
+)
+
 data class DashboardIntelligenceSnapshot(
     val startDateIso: String,
     val endDateIso: String,
@@ -144,7 +171,10 @@ data class DashboardIntelligenceSnapshot(
     val recentActivities: List<TimelineEvent>,
     val savingsRatePct: Double? = null,
     val lifeScoreBreakdown: LifeScoreBreakdown = LifeScoreBreakdown(null, 0, 5, emptyList()),
-    val smartInsights: List<SmartInsight> = emptyList()
+    val smartInsights: List<SmartInsight> = emptyList(),
+    val windowComparison: WindowComparison? = null,
+    val spendingAnomalies: List<SpendingAnomaly> = emptyList(),
+    val goalPaceForecasts: List<GoalPaceForecast> = emptyList()
 )
 
 /**
@@ -169,6 +199,7 @@ object LifeIntelligenceEngine {
             RangePreset.SEVEN_DAYS -> shiftIso(endStr, -6)
             RangePreset.THIRTY_DAYS -> shiftIso(endStr, -29)
             RangePreset.NINETY_DAYS -> shiftIso(endStr, -89)
+            RangePreset.ONE_YEAR -> shiftIso(endStr, -364)
             RangePreset.ALL_TIME -> "1970-01-01"
             RangePreset.CUSTOM -> filter.customStartIso.takeIf { it.isValidDate() } ?: shiftIso(endStr, -29)
         }
@@ -451,6 +482,42 @@ object LifeIntelligenceEngine {
             currency = settings.defaultCurrency.ifBlank { "EGP" }
         )
 
+        val windowComparison = if (filter.preset != RangePreset.ALL_TIME) {
+            val windowDays = (daysBetween(startIso, endIso) + 1).coerceAtLeast(1)
+            val prevEnd = shiftIso(startIso, -1)
+            val prevStart = shiftIso(prevEnd, -(windowDays - 1))
+            val prevCash = cashflow.filter { it.date.isValidDate() && it.date in prevStart..prevEnd }
+            val prevExp = prevCash.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+            val prevInc = prevCash.filter { it.type == "INCOME" }.sumOf { it.amount }
+            val prevDoneTasks = todos.count { t ->
+                t.isCompleted && todoEffectiveDate(t).let { it.isValidDate() && it in prevStart..prevEnd }
+            }
+            WindowComparison(
+                previousStartIso = prevStart,
+                previousEndIso = prevEnd,
+                previousExpense = prevExp,
+                previousIncome = prevInc,
+                previousCompletedTasks = prevDoneTasks,
+                expenseChangePct = pctChange(prevExp, totalExpense),
+                incomeChangePct = pctChange(prevInc, totalIncome),
+                taskCompletionDelta = completedTodosInRange - prevDoneTasks
+            )
+        } else null
+
+        val spendingAnomalies = if (windowComparison != null) {
+            val prevCatSpend = cashflow
+                .filter { it.type == "EXPENSE" && it.date.isValidDate() && it.date in windowComparison.previousStartIso..windowComparison.previousEndIso }
+                .groupBy { it.category.ifBlank { "General" } }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
+            val currCatSpend = rangeCashflow
+                .filter { it.type == "EXPENSE" }
+                .groupBy { it.category.ifBlank { "General" } }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
+            detectSpendingAnomalies(currCatSpend, prevCatSpend)
+        } else emptyList()
+
+        val goalForecasts = computeGoalPaceForecasts(activeGoals, goalProgressLogs, todayIso)
+
         return DashboardIntelligenceSnapshot(
             startDateIso = startIso,
             endDateIso = endIso,
@@ -492,8 +559,64 @@ object LifeIntelligenceEngine {
             recentActivities = timeline.take(15),
             savingsRatePct = savingsRate,
             lifeScoreBreakdown = lifeScore,
-            smartInsights = smartInsights
+            smartInsights = smartInsights,
+            windowComparison = windowComparison,
+            spendingAnomalies = spendingAnomalies,
+            goalPaceForecasts = goalForecasts
         )
+    }
+
+    /**
+     * Detects spending categories where current window spend exceeds 1.6x the equivalent
+     * previous window baseline (only when baseline > 0 to avoid fabricating spikes).
+     */
+    fun detectSpendingAnomalies(
+        currentByCategory: Map<String, Double>,
+        previousByCategory: Map<String, Double>,
+        thresholdRatio: Double = 1.6
+    ): List<SpendingAnomaly> = currentByCategory.entries.mapNotNull { (cat, cur) ->
+        val prev = previousByCategory[cat] ?: 0.0
+        if (prev <= 0.0 || cur <= 0.0) return@mapNotNull null
+        val ratio = cur / prev
+        if (ratio >= thresholdRatio) {
+            SpendingAnomaly(cat, cur, prev, ratio)
+        } else null
+    }.sortedByDescending { it.ratioToPrevious }
+
+    /**
+     * Deterministic goal completion pace forecast.
+     * Emits a forecast ONLY when at least 2 logs span >= 1 day with positive net progress.
+     */
+    fun computeGoalPaceForecasts(
+        activeGoals: List<Goal>,
+        progressLogs: List<GoalProgressLog>,
+        todayIso: String
+    ): List<GoalPaceForecast> {
+        val logsByGoal = progressLogs.groupBy { it.goalId }
+        return activeGoals.mapNotNull { goal ->
+            val remaining = goal.targetValue - goal.currentValue
+            if (remaining <= 0.0 || goal.targetValue <= 0.0) return@mapNotNull null
+            val validLogs = logsByGoal[goal.id].orEmpty()
+                .filter { it.date.isValidDate() }
+                .sortedBy { it.date }
+            if (validLogs.size < 2) return@mapNotNull null
+            val spanDays = daysBetween(validLogs.first().date, validLogs.last().date)
+            if (spanDays < 1) return@mapNotNull null
+            val gained = validLogs.sumOf { it.valueDelta }
+            if (gained <= 0.0) return@mapNotNull null
+            val dailyPace = gained / spanDays.toDouble()
+            val daysNeeded = kotlin.math.ceil(remaining / dailyPace).toInt().coerceIn(1, 3650)
+            val projectedIso = shiftIso(todayIso, daysNeeded)
+            val onTrack = if (goal.deadline.isValidDate()) projectedIso <= goal.deadline else null
+            GoalPaceForecast(
+                goalId = goal.id,
+                goalTitle = goal.title,
+                dailyPace = dailyPace,
+                projectedCompletionIso = projectedIso,
+                isOnTrackForDeadline = onTrack,
+                sampleLogCount = validLogs.size
+            )
+        }
     }
 
     /**
@@ -510,7 +633,9 @@ object LifeIntelligenceEngine {
         totalRevisions: Int,
         completedRevisions: Int,
         totalIncome: Double,
-        totalExpense: Double
+        totalExpense: Double,
+        enabledPillars: Set<String> = setOf("TASKS", "GOALS", "HABITS", "STUDY", "FINANCE"),
+        customWeights: Map<String, Int> = emptyMap()
     ): LifeScoreBreakdown {
         val tasksHasData = totalTasks > 0
         val tasksScore = if (tasksHasData) {
@@ -552,7 +677,7 @@ object LifeIntelligenceEngine {
             LifeScorePillar(
                 key = "TASKS",
                 score = tasksScore,
-                weight = 25,
+                weight = (customWeights["TASKS"] ?: 25).coerceIn(1, 100),
                 recordedCount = totalTasks,
                 hasData = tasksHasData,
                 detailText = if (tasksHasData) "$completedTasks/$totalTasks" else "—"
@@ -560,7 +685,7 @@ object LifeIntelligenceEngine {
             LifeScorePillar(
                 key = "GOALS",
                 score = goalsScore,
-                weight = 25,
+                weight = (customWeights["GOALS"] ?: 25).coerceIn(1, 100),
                 recordedCount = goalsCount,
                 hasData = goalsHasData,
                 detailText = if (goalsHasData) "${avgGoalPct.toInt()}%" else "—"
@@ -568,7 +693,7 @@ object LifeIntelligenceEngine {
             LifeScorePillar(
                 key = "HABITS",
                 score = habitsScore,
-                weight = 20,
+                weight = (customWeights["HABITS"] ?: 20).coerceIn(1, 100),
                 recordedCount = habitLogs.size,
                 hasData = habitsHasData,
                 detailText = if (habitsHasData) "$habitsClean/${habitLogs.size}" else "—"
@@ -576,7 +701,7 @@ object LifeIntelligenceEngine {
             LifeScorePillar(
                 key = "STUDY",
                 score = studyScore,
-                weight = 15,
+                weight = (customWeights["STUDY"] ?: 15).coerceIn(1, 100),
                 recordedCount = totalRevisions,
                 hasData = studyHasData,
                 detailText = if (studyHasData) "$completedRevisions/$totalRevisions" else "—"
@@ -584,14 +709,14 @@ object LifeIntelligenceEngine {
             LifeScorePillar(
                 key = "FINANCE",
                 score = financeScore,
-                weight = 15,
+                weight = (customWeights["FINANCE"] ?: 15).coerceIn(1, 100),
                 recordedCount = if (financeHasData) 1 else 0,
                 hasData = financeHasData,
                 detailText = if (financeHasData && totalIncome > 0.0) {
                     "${(((totalIncome - totalExpense) / totalIncome) * 100.0).toInt()}%"
                 } else if (financeHasData) "Expense logged" else "—"
             )
-        )
+        ).filter { it.key in enabledPillars }
 
         val active = pillars.filter { it.hasData && it.score != null }
         val overall = if (active.isEmpty()) {

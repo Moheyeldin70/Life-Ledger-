@@ -467,4 +467,246 @@ class ExampleRobolectricTest {
         assertTrue(summary.contains("Finance: [Access disabled"))
         assertTrue(summary.contains("Habits: [Access disabled"))
     }
+
+    private fun seedV1Schema(db: android.database.sqlite.SQLiteDatabase) {
+        db.execSQL("CREATE TABLE todo_items (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, dueDate TEXT NOT NULL, isCompleted INTEGER NOT NULL, completedAt INTEGER, subtasksJson TEXT NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE planner_blocks (id TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL, dayOfWeek INTEGER NOT NULL, startTime TEXT NOT NULL, endTime TEXT NOT NULL, title TEXT NOT NULL, subjectOrTag TEXT NOT NULL, viewType TEXT NOT NULL, isCompleted INTEGER NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE japan_expenses (id TEXT NOT NULL PRIMARY KEY, dayLabel TEXT NOT NULL, storeName TEXT NOT NULL, productName TEXT NOT NULL, quantity INTEGER NOT NULL, unitPriceYen REAL NOT NULL, exchangeRateEgpPerYen REAL NOT NULL, locationScope TEXT NOT NULL, category TEXT NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE cashflow_entries (id TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL, type TEXT NOT NULL, partyOrItem TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE budget_rules (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, nameAr TEXT NOT NULL, nameJa TEXT NOT NULL, percentage REAL NOT NULL, categoryKey TEXT NOT NULL, colorHex INTEGER NOT NULL, sortOrder INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE fitness_records (id TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL, heightCm REAL NOT NULL, weightKg REAL NOT NULL, bodyType TEXT NOT NULL, bodyFatPercent REAL NOT NULL, waterPercent REAL NOT NULL, musclePercent REAL NOT NULL, boneDensityKg REAL NOT NULL, visceralFat REAL NOT NULL, bmrKcal INTEGER NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE tutoring_sessions (id TEXT NOT NULL PRIMARY KEY, dayOfWeek INTEGER NOT NULL, startTime TEXT NOT NULL, endTime TEXT NOT NULL, studentName TEXT NOT NULL, subject TEXT NOT NULL, isFreeBlock INTEGER NOT NULL, status TEXT NOT NULL, feeAmount REAL NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE revision_blocks (id TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL, dayLabel TEXT NOT NULL, subject TEXT NOT NULL, topic TEXT NOT NULL, durationMinutes INTEGER NOT NULL, isCompleted INTEGER NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE habit_logs (date TEXT NOT NULL PRIMARY KEY, status TEXT NOT NULL, reflectionNote TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE media_items (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, mediaType TEXT NOT NULL, status TEXT NOT NULL, completedEpisodes INTEGER NOT NULL, totalEpisodes INTEGER NOT NULL, rating INTEGER NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE generated_reports (id TEXT NOT NULL PRIMARY KEY, reportCode TEXT NOT NULL, title TEXT NOT NULL, periodType TEXT NOT NULL, reportMode TEXT NOT NULL, coveredDateRange TEXT NOT NULL, generatedAtMillis INTEGER NOT NULL, userName TEXT NOT NULL, filePath TEXT NOT NULL, summaryPreview TEXT NOT NULL)")
+
+        db.execSQL("INSERT INTO todo_items VALUES ('v1-t1', 'Keep V1 Todo', 'Work', 'High', '2026-10-01', 0, NULL, '[]', 'n1', 1001)")
+        db.execSQL("INSERT INTO planner_blocks VALUES ('v1-p1', '2026-10-01', 4, '09:00', '10:00', 'Deep Focus', 'Study', 'DAY', 0, '', 1002)")
+        db.execSQL("INSERT INTO japan_expenses VALUES ('v1-j1', 'Day 1', 'Loft', 'Pen', 2, 500.0, 0.32, 'JAPAN', 'Stationery', '', 1003)")
+        db.execSQL("INSERT INTO cashflow_entries VALUES ('v1-c1', '2026-10-01', 'INCOME', 'Freelance', 'Work', 900.0, '', 1004)")
+        db.execSQL("INSERT INTO budget_rules VALUES ('v1-b1', 'Savings', 'ادخار', '貯蓄', 30.0, 'Savings', 0, 0, 1005)")
+        db.execSQL("INSERT INTO fitness_records VALUES ('v1-f1', '2026-10-01', 175.0, 72.0, 'Balanced', 18.0, 60.0, 42.0, 3.0, 7.0, 1700, '', 1006)")
+        db.execSQL("INSERT INTO tutoring_sessions VALUES ('v1-tu1', 0, '18:00', '19:00', 'Ali', 'Math', 0, 'CONFIRMED', 200.0, '', 1007)")
+        db.execSQL("INSERT INTO revision_blocks VALUES ('v1-r1', '2026-10-01', 'Thu', 'Physics', 'Waves', 60, 1, '', 1008)")
+        db.execSQL("INSERT INTO habit_logs VALUES ('2026-10-01', 'CLEAN', 'Good day', 1009)")
+        db.execSQL("INSERT INTO media_items VALUES ('v1-m1', 'Dune', 'Books', 'WATCHING', 1, 3, 5, '', 1010)")
+        db.execSQL("INSERT INTO generated_reports VALUES ('v1-rep1', 'RPT-001', 'Old Report', 'WEEK', 'BRIEF', '2026-10-01', 1011, 'User', '/tmp/r.pdf', 'ok')")
+    }
+
+    @Test
+    fun `room migration 1 to 4 preserves every row across all 11 v1 tables`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v1_v4_test.db"
+        context.deleteDatabase(dbName)
+
+        val rawDb = object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 1) {
+            override fun onCreate(db: android.database.sqlite.SQLiteDatabase) = seedV1Schema(db)
+            override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        }
+        rawDb.writableDatabase.close()
+        rawDb.close()
+
+        val migrated = Room.databaseBuilder(context, LifeLedgerDatabase::class.java, dbName)
+            .addMigrations(
+                LifeLedgerDatabase.MIGRATION_1_2,
+                LifeLedgerDatabase.MIGRATION_2_3,
+                LifeLedgerDatabase.MIGRATION_3_4
+            )
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = migrated.dao()
+            assertEquals("Keep V1 Todo", dao.getAllTodosOnce().single().title)
+            assertEquals(1, dao.getAllPlannerBlocksOnce().size)
+            assertEquals("JPY", dao.getAllJapanExpensesOnce().single().primaryCurrency)
+            assertEquals("EGP", dao.getAllCashflowOnce().single().currency)
+            assertEquals(1, dao.getAllBudgetRulesOnce().size)
+            assertEquals(1, dao.getAllFitnessRecordsOnce().size)
+            assertEquals(1, dao.getAllTutoringSessionsOnce().size)
+            assertEquals(1, dao.getAllRevisionBlocksOnce().size)
+            assertEquals("CLEAN", dao.getAllHabitLogsOnce().single().status)
+            assertEquals("Dune", dao.getAllMediaItemsOnce().single().title)
+            assertEquals(1, dao.getAllReportsOnce().size)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `room migration 2 to 4 preserves every v2 row`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v2_v4_test.db"
+        context.deleteDatabase(dbName)
+
+        val rawDb = object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 2) {
+            override fun onCreate(db: android.database.sqlite.SQLiteDatabase) = seedV1Schema(db)
+            override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        }
+        rawDb.writableDatabase.close()
+        rawDb.close()
+
+        val migrated = Room.databaseBuilder(context, LifeLedgerDatabase::class.java, dbName)
+            .addMigrations(
+                LifeLedgerDatabase.MIGRATION_2_3,
+                LifeLedgerDatabase.MIGRATION_3_4
+            )
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = migrated.dao()
+            assertEquals(1, dao.getAllTodosOnce().size)
+            assertEquals(1, dao.getAllJapanExpensesOnce().size)
+            assertEquals(1, dao.getAllCashflowOnce().size)
+            assertEquals(1, dao.getAllHabitLogsOnce().size)
+            assertEquals(1, dao.getAllMediaItemsOnce().size)
+            assertEquals(0, dao.getAllGoalsOnce().size)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `encrypted backup v2 aad tamper rejection v1 compat preview duplicates and selective restore`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbSrc = Room.inMemoryDatabaseBuilder(context, LifeLedgerDatabase::class.java).allowMainThreadQueries().build()
+        val dbDst = Room.inMemoryDatabaseBuilder(context, LifeLedgerDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val daoSrc = dbSrc.dao()
+            daoSrc.upsertTodo(TodoItem(id = "bk-t1", title = "Ship V2", dueDate = "2026-12-18", updatedAt = 500L))
+            daoSrc.upsertCashflowEntry(CashflowEntry(id = "bk-c1", date = "2026-12-18", type = "INCOME", partyOrItem = "Bonus", amount = 500.0, updatedAt = 500L))
+
+            val mgrSrc = BackupAndSyncManager(context, daoSrc)
+            assertTrue(!BackupAndSyncManager.validateBackupPassword("short").isAcceptable)
+            assertTrue(mgrSrc.exportEncryptedBackup(UserSettings(), "short").isFailure)
+            assertEquals(
+                com.example.data.sync.PasswordStrength.STRONG,
+                BackupAndSyncManager.validateBackupPassword("Str0ng!Pass2026").strength
+            )
+
+            // v2 encrypted export
+            val v2Envelope = mgrSrc.exportEncryptedBackup(UserSettings(userName = "Alice"), "Str0ng!Pass2026").getOrThrow()
+            val v2Json = org.json.JSONObject(v2Envelope)
+            assertEquals(2, v2Json.getInt("version"))
+            assertTrue(v2Json.getBoolean("aadBound"))
+
+            // Tamper with AAD header (createdAt) -> GCM tag MUST reject
+            val tamperedHeader = org.json.JSONObject(v2Envelope).put("createdAt", v2Json.getLong("createdAt") + 1L).toString()
+            val mgrDst = BackupAndSyncManager(context, dbDst.dao())
+            assertTrue(mgrDst.decryptBackupEnvelope(tamperedHeader, "Str0ng!Pass2026").isFailure)
+
+            // Tamper with ciphertext -> MUST reject
+            val ctBytes = android.util.Base64.decode(v2Json.getString("ciphertext"), android.util.Base64.NO_WRAP)
+            ctBytes[0] = (ctBytes[0].toInt() xor 0xFF).toByte()
+            val tamperedCt = org.json.JSONObject(v2Envelope)
+                .put("ciphertext", android.util.Base64.encodeToString(ctBytes, android.util.Base64.NO_WRAP))
+                .toString()
+            assertTrue(mgrDst.decryptBackupEnvelope(tamperedCt, "Str0ng!Pass2026").isFailure)
+
+            // v1 backwards-compat envelope (no AAD, 65,536 iterations)
+            val plainJson = mgrSrc.exportAllToJson(UserSettings(userName = "Alice"))
+            val salt = ByteArray(16) { it.toByte() }
+            val iv = ByteArray(12) { (it + 1).toByte() }
+            val keySpec = javax.crypto.spec.SecretKeySpec(
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(javax.crypto.spec.PBEKeySpec("Legacy#1".toCharArray(), salt, 65_536, 256))
+                    .encoded,
+                "AES"
+            )
+            val v1Cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(javax.crypto.Cipher.ENCRYPT_MODE, keySpec, javax.crypto.spec.GCMParameterSpec(128, iv))
+            }
+            val v1Envelope = org.json.JSONObject().apply {
+                put("format", BackupAndSyncManager.BACKUP_FORMAT_NAME)
+                put("version", 1)
+                put("encrypted", true)
+                put("kdf", "PBKDF2WithHmacSHA256")
+                put("iterations", 65_536)
+                put("salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+                put("iv", android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
+                put("ciphertext", android.util.Base64.encodeToString(v1Cipher.doFinal(plainJson.toByteArray()), android.util.Base64.NO_WRAP))
+            }.toString()
+            val (v1Decrypted, v1Ver) = mgrDst.decryptBackupEnvelope(v1Envelope, "Legacy#1").getOrThrow()
+            assertEquals(1, v1Ver)
+            assertTrue(v1Decrypted.contains("Ship V2"))
+
+            // Preview + duplicate detection + selective restore ("todos" only)
+            dbDst.dao().upsertTodo(TodoItem(id = "bk-t1", title = "Existing Newer", updatedAt = 999L))
+            val preview = mgrDst.previewPlainBackup(plainJson, isEncryptedOrigin = true, backupFormatVersion = 2).getOrThrow()
+            assertEquals(1, preview.entityCounts["todos"])
+            assertEquals(1, preview.entityCounts["cashflowEntries"])
+            assertEquals(1, preview.duplicateCounts["todos"])
+            assertEquals(1, preview.totalDuplicates)
+
+            val selective = mgrDst.importAndMergeJsonDetailed(
+                jsonContent = plainJson,
+                selectedSections = setOf("todos")
+            ).getOrThrow()
+            assertEquals(0, selective.insertedOrUpdated)
+            assertEquals(1, selective.keptNewerLocal)
+            assertEquals(1, selective.duplicatesDetected)
+            assertEquals("Existing Newer", dbDst.dao().getAllTodosOnce().single().title)
+            assertEquals(0, dbDst.dao().getAllCashflowOnce().size) // cashflow excluded by selection
+        } finally {
+            dbSrc.close()
+            dbDst.close()
+        }
+    }
+
+    @Test
+    fun `syncQueueManager persists ops computes exponential backoff protects pending upserts and recovers`() {
+        val tempDir = File.createTempFile("sync_queue_test", "").apply { delete(); mkdirs() }
+        try {
+            val q = com.example.data.sync.SyncQueueManager(tempDir)
+            assertEquals(2_000L, com.example.data.sync.SyncQueueManager.computeBackoffMillis(0))
+            assertEquals(4_000L, com.example.data.sync.SyncQueueManager.computeBackoffMillis(1))
+            assertEquals(300_000L, com.example.data.sync.SyncQueueManager.computeBackoffMillis(20))
+
+            q.enqueue(collection = "todos", docId = "t-offline", opType = "UPSERT", error = "offline", nowMillis = 1_000L)
+            q.enqueue(collection = "todos", docId = "t-del", opType = "DELETE", error = "timeout", nowMillis = 1_000L)
+
+            assertEquals(setOf("t-offline"), q.pendingUpsertIds("todos"))
+            assertEquals(setOf("t-del"), q.pendingDeleteIds("todos"))
+            assertEquals(2, q.health.value.pendingCount)
+            assertTrue(q.getDueOps(nowMillis = 1_500L).isEmpty())
+
+            q.markFailure(collection = "todos", docId = "t-offline", error = "503", nowMillis = 5_000L)
+            val updated = q.getPendingOps().first { it.docId == "t-offline" }
+            assertEquals(2, updated.attempts)
+            assertEquals(13_000L, updated.nextRetryAtMillis) // 5000 + 8000 backoff for attempt 2
+
+            // Reload from disk to verify persistence across restarts
+            val reloaded = com.example.data.sync.SyncQueueManager(tempDir)
+            assertEquals(2, reloaded.getPendingOps().size)
+            assertEquals(setOf("t-offline"), reloaded.pendingUpsertIds("todos"))
+
+            reloaded.remove("todos", "t-offline")
+            assertTrue(reloaded.pendingUpsertIds("todos").isEmpty())
+            assertEquals(1, reloaded.health.value.pendingCount)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `aiProposalValidator parses multi-step JSON array and filters invalid entries`() {
+        val arrayPayload = """
+            [
+              {"actionType":"ADD_TODO","title":"Pack bag","date":"2026-12-20"},
+              {"actionType":"ADD_TODO","title":"Bad date","date":"2026-02-30"},
+              {"actionType":"ADD_GOAL","title":"Read 10 books","targetValue":10,"unit":"books","date":"2027-01-31"}
+            ]
+        """.trimIndent()
+        val parsed = com.example.ai.AiProposalValidator.parseAndValidateJson(arrayPayload)
+        assertEquals(2, parsed.size)
+        assertEquals("Pack bag", parsed[0].title)
+        assertEquals("ADD_GOAL", parsed[1].actionType)
+
+        val multiBlock = "Here is your plan:\n[ACTION_PROPOSAL]$arrayPayload[/ACTION_PROPOSAL]"
+        val (clean, proposals) = com.example.ai.LifeLedgerAiService.parseActionProposals(multiBlock)
+        assertEquals("Here is your plan:", clean)
+        assertEquals(2, proposals.size)
+    }
 }
