@@ -861,7 +861,7 @@ class LifeLedgerViewModel(
             } catch (t: Throwable) {
                 Log.w("LifeLedgerVM", "AI brief error: ${t.message}", t)
                 _aiBriefState.value = AiBriefUiState.Error(
-                    t.localizedMessage?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                    LifeLedgerAiService.formatAiErrorMessage(t)
                 )
             }
         }
@@ -967,7 +967,7 @@ class LifeLedgerViewModel(
                 _aiChatState.value = _aiChatState.value.copy(
                     messages = _aiChatState.value.messages.filterNot { it.id == assistantId && it.text.isBlank() },
                     isStreaming = false,
-                    errorMessage = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName,
+                    errorMessage = LifeLedgerAiService.formatAiErrorMessage(t),
                     lastFailedPrompt = trimmed
                 )
             }

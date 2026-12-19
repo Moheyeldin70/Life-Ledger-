@@ -807,4 +807,18 @@ class LifeLedgerDomainTest {
         val tutoringEvent = calDiscrete.first { it.moduleKey == "TUTORING" }
         assertEquals("2026-12-12", tutoringEvent.dateIso)
     }
+
+    @Test
+    fun formatAiErrorMessage_preservesRawErrorAndAddsAppCheckHint() {
+        val appCheckMsg = com.example.ai.LifeLedgerAiService.formatAiErrorMessage(
+            IllegalStateException("Firebase App Check token is invalid.")
+        )
+        assertTrue(appCheckMsg.contains("Firebase App Check token is invalid."))
+        assertTrue(appCheckMsg.contains("Firebase setup"))
+
+        val otherMsg = com.example.ai.LifeLedgerAiService.formatAiErrorMessage(
+            IllegalStateException("Network unavailable")
+        )
+        assertEquals("Network unavailable", otherMsg)
+    }
 }

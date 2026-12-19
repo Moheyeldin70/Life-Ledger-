@@ -122,6 +122,18 @@ class LifeLedgerAiService {
             val (clean, list) = parseActionProposals(rawText)
             return clean to list.firstOrNull()
         }
+
+        fun formatAiErrorMessage(t: Throwable): String {
+            val raw = t.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: t.message?.takeIf { it.isNotBlank() }
+                ?: t::class.java.simpleName
+            val lower = raw.lowercase(Locale.US)
+            return when {
+                "app check" in lower ->
+                    "$raw\nConfirm Firebase setup to refresh App Check tokens, or use the signed release build on a physical device."
+                else -> raw
+            }
+        }
     }
 
     private val systemPrompt: Content by lazy {

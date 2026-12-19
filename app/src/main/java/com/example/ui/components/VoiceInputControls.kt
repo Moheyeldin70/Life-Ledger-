@@ -189,7 +189,7 @@ fun rememberVoiceInputController(
                 uiState = VoiceInputUiState.Idle
                 throw ce
             } catch (t: Throwable) {
-                val msg = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                val msg = LifeLedgerAiService.formatAiErrorMessage(t)
                 uiState = VoiceInputUiState.Error(msg)
                 onError(msg)
             }
